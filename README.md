@@ -237,4 +237,3 @@ L'onglet **Vérif OCR** permet de vérifier et corriger manuellement l'extractio
 [![Ask Me Anything !](https://img.shields.io/badge/Ask%20me-anything-1abc9c.svg)](https://GitHub.com/Naereen/ama)
 [![ForTheBadge uses-badges](http://ForTheBadge.com/images/badges/uses-badges.svg)](http://ForTheBadge.com)
 [![ForTheBadge uses-git](http://ForTheBadge.com/images/badges/uses-git.svg)](https://GitHub.com/)
-[![ForTheBadge vide-coded](https://forthebadge.com/api/badges/community/019a860c-9668-7b53-95d1-a5c3dccb4b04.svg)](https://forthebadge.com)
