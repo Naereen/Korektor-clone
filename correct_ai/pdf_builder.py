@@ -96,13 +96,13 @@ def _score_out_of_20(value: Any, total: float) -> str:
     return f"{float(value) / total * 20:.2f} / 20"
 
 
-def _markdown_to_typst(content: str) -> str:
+def _markdown_to_typst(content: str, *, allow_raw_typst: bool = True) -> str:
     """Convert Markdown and embedded LaTeX fragments to Typst markup with Pandoc."""
     try:
         result = subprocess.run(
             [
                 "pandoc",
-                "--from=markdown+raw_tex",
+                "--from=markdown+raw_tex" + ("" if allow_raw_typst else "-raw_attribute"),
                 "--to=typst",
                 f"--lua-filter={TEMPLATE_PATH.parent / 'latex_to_typst.lua'}",
             ],

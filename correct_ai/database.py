@@ -139,6 +139,13 @@ def init_db(conn: sqlite3.Connection) -> None:
             date_processed DATETIME DEFAULT CURRENT_TIMESTAMP
         );
 
+        CREATE TABLE IF NOT EXISTS resumes_correcteur (
+            cle TEXT PRIMARY KEY,
+            empreinte TEXT NOT NULL,
+            contenu TEXT NOT NULL,
+            date_generation DATETIME DEFAULT CURRENT_TIMESTAMP
+        );
+
         CREATE INDEX IF NOT EXISTS idx_corrections_copie ON corrections(copie_id);
         CREATE INDEX IF NOT EXISTS idx_corrections_bareme ON corrections(bareme_id);
         CREATE INDEX IF NOT EXISTS idx_corrections_validees ON corrections(copie_id) WHERE validee_par_prof = 1;

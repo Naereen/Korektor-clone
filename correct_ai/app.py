@@ -30,6 +30,7 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import unicodedata
 from collections import defaultdict
 from contextlib import closing
@@ -51,6 +52,8 @@ sys.path.insert(0, PROJECT_ROOT)
 # import batch_correction
 import batch_correction_v2
 import batch_extraction
+import corrector_pdf
+import corrector_summary
 import database
 import report_builder
 from database import get_all_extractions
@@ -58,7 +61,7 @@ from database import get_bareme as db_get_bareme
 from database import get_corrige as db_get_corrige
 from database import get_db
 from database import get_sujet as db_get_sujet
-from llm_providers import DEFAULT_PROVIDER, PROVIDERS, get_provider, set_default_provider
+from llm_providers import DEFAULT_PROVIDER, PROVIDERS, ask_llm, get_provider, set_default_provider
 
 from correct_ai.pdf_builder import generate_student_pdf
 
@@ -2821,6 +2824,235 @@ def correction_page():
 def bilan_page():
     """Render the correction statistics page."""
     return render_template("bilan.html", active_page="bilan")
+
+
+@app.route("/resume_correcteur")
+def resume_correcteur_page():
+    """Render the question-by-question class synthesis."""
+    return render_template("resume_correcteur.html", active_page="resume_correcteur")
+
+
+SUMMARY_LOGS = collections.deque(maxlen=200)
+SUMMARY_LOGS_LOCK = threading.Lock()
+
+
+def _summary_log(level, action, message, details=None, project_dir=None):
+    """Record a bounded, project-scoped diagnostic for the summary console."""
+    active_project = project_dir or config.project_dir
+    entry = {
+        "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "level": level,
+        "action": action,
+        "message": str(message),
+        "details": str(details) if details else "",
+        "project_key": _summary_project_key(active_project),
+    }
+    with SUMMARY_LOGS_LOCK:
+        SUMMARY_LOGS.append(entry)
+    try:
+        log_dir = Path(active_project) / "logs"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        with (log_dir / "resume_correcteur.log").open("a", encoding="utf-8") as log_file:
+            log_file.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    except (OSError, UnicodeError, TypeError) as log_error:
+        app.logger.warning("Impossible d'écrire le journal du résumé correcteur : %s", log_error)
+    app.logger.log(
+        getattr(logging, level.upper(), logging.INFO),
+        "Résumé correcteur — %s — %s",
+        action,
+        message,
+    )
+    return entry
+
+
+@app.route("/api/resume_correcteur/logs", methods=["GET", "DELETE"])
+def api_resume_correcteur_logs():
+    """Return or clear diagnostics for the active summary project."""
+    project_key = _summary_project_key(config.project_dir)
+    log_path = Path(config.project_dir) / "logs" / "resume_correcteur.log"
+    if request.method == "DELETE":
+        with SUMMARY_LOGS_LOCK:
+            retained = [
+                entry for entry in SUMMARY_LOGS
+                if entry["project_key"] != project_key
+            ]
+            SUMMARY_LOGS.clear()
+            SUMMARY_LOGS.extend(retained)
+        try:
+            log_path.unlink(missing_ok=True)
+        except OSError as error:
+            return jsonify({"success": False, "error": f"Impossible d'effacer le journal : {error}"}), 500
+        return jsonify({"success": True, "logs": []})
+    entries = []
+    try:
+        if log_path.is_file():
+            with log_path.open("r", encoding="utf-8") as log_file:
+                for line in log_file.readlines()[-200:]:
+                    try:
+                        entry = json.loads(line)
+                        if isinstance(entry, dict):
+                            entries.append(entry)
+                    except json.JSONDecodeError:
+                        entries.append({
+                            "timestamp": "", "level": "warning", "action": "journal",
+                            "message": "Ligne illisible dans resume_correcteur.log",
+                            "details": line.rstrip(),
+                        })
+    except (OSError, UnicodeError) as error:
+        entries.append({
+            "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "level": "error", "action": "journal",
+            "message": f"Impossible de lire resume_correcteur.log : {error}",
+            "details": "",
+        })
+    with SUMMARY_LOGS_LOCK:
+        memory_entries = [
+            entry.copy() for entry in SUMMARY_LOGS
+            if entry["project_key"] == project_key
+        ]
+    seen = {(entry.get("timestamp"), entry.get("action"), entry.get("message")) for entry in entries}
+    for entry in memory_entries:
+        marker = (entry.get("timestamp"), entry.get("action"), entry.get("message"))
+        if marker not in seen:
+            entries.append(entry)
+    entries.sort(key=lambda entry: entry.get("timestamp") or "")
+    return jsonify({"logs": entries[-100:]})
+
+
+def _summary_snapshot(project_dir):
+    with closing(get_db(project_dir)) as db:
+        database.init_db(db)
+        return corrector_summary.snapshot(db)
+
+
+def _summary_project_key(project_dir):
+    return hashlib.sha256(os.path.abspath(project_dir).encode("utf-8")).hexdigest()
+
+
+@app.route("/api/resume_correcteur", methods=["GET", "POST"])
+def api_resume_correcteur():
+    """Load current summaries or generate one for the active project."""
+    project_dir = config.project_dir
+    try:
+        state = _summary_snapshot(project_dir)
+        if request.method == "GET":
+            for question in state["questions"]:
+                question.pop("inputs")
+            state["project_key"] = _summary_project_key(project_dir)
+            _summary_log("debug", "chargement", f"{len(state['questions'])} questions disponibles", project_dir=project_dir)
+            return jsonify(state)
+
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or data.get("project_key") != _summary_project_key(project_dir):
+            _summary_log("warning", "génération", "Projet ou clé de projet invalide", project_dir=project_dir)
+            return jsonify({"error": "Le projet a changé ; rechargez la page."}), 409
+        target = data.get("question_id")
+        if target == "global":
+            item = state["global"]
+            if not item["pret"]:
+                _summary_log("warning", "synthèse globale", "Notes complètes ou synthèses de questions manquantes", project_dir=project_dir)
+                return jsonify({"error": "Des notes complètes ou des synthèses de questions manquent."}), 400
+            key = "global"
+            action = "synthèse globale"
+        elif isinstance(target, int) and not isinstance(target, bool):
+            item = next((q for q in state["questions"] if q["id"] == target), None)
+            if item is None:
+                _summary_log("warning", "génération", f"Question introuvable : ID {target}", project_dir=project_dir)
+                return jsonify({"error": "Question introuvable."}), 404
+            if not item["nombre_commentaires"]:
+                _summary_log("warning", "génération", f"Aucun commentaire LLM pour {item['question']}", project_dir=project_dir)
+                return jsonify({"error": "Aucun commentaire LLM pour cette question."}), 400
+            key = f"question:{target}"
+            action = f"synthèse {item['question']}"
+        else:
+            _summary_log("warning", "génération", f"Question invalide : {target!r}", project_dir=project_dir)
+            return jsonify({"error": "Question invalide."}), 400
+
+        inputs = item["inputs"]
+        source_hash = corrector_summary.fingerprint(inputs)
+        _summary_log("info", action, "Requête envoyée au fournisseur LLM", project_dir=project_dir)
+        try:
+            feedback = ask_llm(
+                get_provider(config.inference_provider),
+                corrector_summary.prompt_for(key, inputs),
+                system_prompt="Tu es un enseignant qui analyse des corrections avec précision et bienveillance.",
+                thinking=False,
+            )
+        except Exception as error:
+            _summary_log(
+                "error",
+                action,
+                f"Appel au fournisseur LLM impossible : {error}",
+                details=traceback.format_exc(),
+                project_dir=project_dir,
+            )
+            return jsonify({"error": f"Échec du fournisseur LLM : {error}"}), 502
+        if not isinstance(feedback, str) or not feedback.strip():
+            _summary_log("error", action, "Le fournisseur LLM a renvoyé une réponse vide", project_dir=project_dir)
+            return jsonify({"error": "Le fournisseur LLM a renvoyé une réponse vide."}), 502
+
+        if config.project_dir != project_dir:
+            _summary_log("warning", action, "Projet changé pendant la génération", project_dir=project_dir)
+            return jsonify({"error": "Le projet a changé pendant la génération ; rechargez la page."}), 409
+        latest = _summary_snapshot(project_dir)
+        current_item = latest["global"] if key == "global" else next(
+            (q for q in latest["questions"] if q["id"] == target), None
+        )
+        if current_item is None or corrector_summary.fingerprint(current_item["inputs"]) != source_hash:
+            _summary_log("warning", action, "Les données ont changé pendant la génération", project_dir=project_dir)
+            return jsonify({"error": "Les données ont changé pendant la génération ; réessayez."}), 409
+        with closing(get_db(project_dir)) as db:
+            db.execute(
+                """INSERT INTO resumes_correcteur (cle, empreinte, contenu, date_generation)
+                   VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                   ON CONFLICT(cle) DO UPDATE SET empreinte = excluded.empreinte,
+                   contenu = excluded.contenu, date_generation = CURRENT_TIMESTAMP""",
+                (key, source_hash, feedback.strip()),
+            )
+            db.commit()
+        _summary_log("info", action, "Synthèse enregistrée dans la base du projet", project_dir=project_dir)
+        return jsonify({"success": True})
+    except Exception as error:
+        app.logger.exception("Échec du résumé correcteur")
+        _summary_log(
+            "error",
+            "résumé correcteur",
+            f"Erreur inattendue : {error}",
+            details=traceback.format_exc(),
+            project_dir=project_dir,
+        )
+        return jsonify({"error": f"Impossible de charger ou générer le résumé : {error}"}), 500
+
+
+@app.route("/api/resume_correcteur/pdf", methods=["POST"])
+def api_resume_correcteur_pdf():
+    """Compile and download the current project-wide summary as a Typst PDF."""
+    project_dir = config.project_dir
+    project_name = config.project_name
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or data.get("project_key") != _summary_project_key(project_dir):
+        _summary_log("warning", "rapport PDF", "Projet ou clé de projet invalide", project_dir=project_dir)
+        return jsonify({"error": "Le projet a changé ; rechargez la page."}), 409
+    try:
+        _summary_log("info", "rapport PDF", "Compilation Typst démarrée", project_dir=project_dir)
+        state = _summary_snapshot(project_dir)
+        output = Path(project_dir) / "exports_pdf" / "Resume_correcteur.pdf"
+        corrector_pdf.generate_corrector_pdf(state, project_name, output)
+        _summary_log("info", "rapport PDF", f"Rapport généré : {output}", project_dir=project_dir)
+        return send_file(
+            output.resolve(), mimetype="application/pdf", as_attachment=True,
+            download_name="Resume_correcteur.pdf",
+        )
+    except Exception as error:
+        app.logger.exception("Échec du rapport PDF du correcteur")
+        _summary_log(
+            "error",
+            "rapport PDF",
+            f"Compilation impossible : {error}",
+            details=traceback.format_exc(),
+            project_dir=project_dir,
+        )
+        return jsonify({"error": f"Impossible de générer le rapport PDF : {error}"}), 500
 
 
 @app.route("/documentation")
