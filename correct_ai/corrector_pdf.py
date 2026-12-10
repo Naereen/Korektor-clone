@@ -76,7 +76,7 @@ def _generate_bilan_graphs(project_dir):
         ("difficulte-des-questions.png", "Difficulté des questions"),
         ("profil-moyen-de-la-classe.png", "Profil moyen de la classe"),
         ("dispersion-par-question.png", "Dispersion par question"),
-        ("resultats-detailes.png", "Résultats détaillés"),
+        # ("resultats-detailes.png", "Résultats détaillés"),
     ]
 
     scores20 = [
@@ -160,19 +160,19 @@ def _generate_bilan_graphs(project_dir):
     fig, ax = plt.subplots(
         figsize=(max(6, 0.9 * len(rubric)), max(4.5, 0.35 * len(copies)))
     )
-    if rubric and copies:
-        image = ax.imshow(matrix, aspect="auto", cmap="RdYlGn", vmin=0, vmax=1)
-        ax.set_xticks(range(len(rubric)), [row["question"] for row in rubric], rotation=45, ha="right")
-        ax.set_yticks(range(len(copies)), copy_labels)
-        ax.set(xlabel="Questions", ylabel="Copies", title="Résultats détaillés")
-        fig.colorbar(image, ax=ax, label="Taux de réussite")
-    else:
-        ax.text(0.5, 0.5, "Aucune donnée disponible", ha="center", va="center")
-        ax.set_axis_off()
-        ax.set_title("Résultats détaillés")
-    fig.tight_layout()
-    fig.savefig(output_dir / names[4][0], dpi=150, bbox_inches="tight")
-    plt.close(fig)
+    # if rubric and copies:
+    #     image = ax.imshow(matrix, aspect="auto", cmap="RdYlGn", vmin=0, vmax=1)
+    #     ax.set_xticks(range(len(rubric)), [row["question"] for row in rubric], rotation=45, ha="right")
+    #     ax.set_yticks(range(len(copies)), copy_labels)
+    #     ax.set(xlabel="Questions", ylabel="Copies", title="Résultats détaillés")
+    #     fig.colorbar(image, ax=ax, label="Taux de réussite")
+    # else:
+    #     ax.text(0.5, 0.5, "Aucune donnée disponible", ha="center", va="center")
+    #     ax.set_axis_off()
+    #     ax.set_title("Résultats détaillés")
+    # fig.tight_layout()
+    # fig.savefig(output_dir / names[4][0], dpi=150, bbox_inches="tight")
+    # plt.close(fig)
 
     return [{"titre": title, "fichier": filename} for filename, title in names]
 

@@ -268,9 +268,9 @@ def test_pdf_export_uses_current_summaries_and_statistics(summary_project):
     assert "Distribution des notes / 20" in text
     assert text.index("Appréciation globale de la classe") < text.index("Graphiques du bilan")
     assert text.index("Graphiques du bilan") < text.index("Q1")
-    assert len(graphs := list((Path(project) / "graphiques_notes").glob("*.png"))) == 5
+    assert len(graphs := list((Path(project) / "graphiques_notes").glob("*.png"))) == 4
     with pymupdf.open(output) as document:
-        assert sum(len(page.get_images()) for page in document) >= 5
+        assert sum(len(page.get_images()) for page in document) >= 4
 
     db = get_db(project)
     db.execute("UPDATE corrections SET commentaire_llm = 'Changé' WHERE bareme_id = 1")
