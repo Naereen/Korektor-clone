@@ -135,7 +135,7 @@
       stat("MAXIMUM", question.maximum),
     )
     #v(5pt)
-    #text(size: 8.5pt, fill: muted)[#text(question.nombre_notes) notes · #text(question.nombre_commentaires) commentaires LLM sur #text(question.nombre_corrections) corrections]
+    #text(size: 8.5pt, fill: muted)[#text(question.nombre_notes) notes · #text(question.nombre_commentaires) commentaires sur #text(question.nombre_corrections) corrections]
   ]
   if question.enonce != "" {
     v(6pt)

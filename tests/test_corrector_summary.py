@@ -259,7 +259,8 @@ def test_pdf_export_uses_current_summaries_and_statistics(summary_project):
     assert "Appréciation Q2 : progrès en français." in text
     assert "Ensemble satisfaisant." in text and "Attention aux erreurs." in text
     assert "copies incomplètes" in text
-    assert "2 notes" in text and "2 commentaires LLM" in text
+    assert "2 notes" in text and "2 commentaires" in text
+    assert "LLM" not in text
     assert any("Q2" in page and "Appréciation Q2" in page for page in pages)
     assert "NOM SECRET" not in text
     assert "Appréciation globale de la classe" in text
