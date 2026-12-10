@@ -25,6 +25,11 @@ def _summary_text(item, missing):
     return "Synthèse périmée : génération à relancer." if item["perime"] else missing
 
 
+def _rich_summary_text(item, missing):
+    text = _summary_text(item, missing)
+    return _markdown_to_typst(text, allow_raw_typst=False)
+
+
 def generate_corrector_pdf(state, project_name, output_path):
     """Render the saved, current summaries and scores without calling an LLM."""
     overview = state["global"]["inputs"]
@@ -43,7 +48,7 @@ def generate_corrector_pdf(state, project_name, output_path):
             "nombre_notes": str(stats["nombre_notes"]),
             "nombre_commentaires": str(question["nombre_commentaires"]),
             "nombre_corrections": str(question["nombre_corrections"]),
-            "appreciation": _summary_text(
+            "appreciation": _rich_summary_text(
                 question,
                 "Aucun commentaire LLM disponible." if not question["nombre_commentaires"]
                 else "Synthèse non générée.",
@@ -58,7 +63,7 @@ def generate_corrector_pdf(state, project_name, output_path):
         "minimum": _number(min(totals) if totals else None),
         "moyenne": _number(sum(totals) / len(totals) if totals else None),
         "maximum": _number(max(totals) if totals else None),
-        "appreciation_globale": _summary_text(
+        "appreciation_globale": _rich_summary_text(
             state["global"], "Appréciation globale non générée."
         ),
         "questions": questions,

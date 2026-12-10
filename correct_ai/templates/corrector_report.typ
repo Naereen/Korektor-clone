@@ -50,7 +50,13 @@
   stroke: (left: 2pt + accent),
   inset: (x: 11pt, y: 9pt),
   radius: 2pt,
-)[#lines(source)]
+)[
+  #eval(
+    source,
+    mode: "markup",
+    scope: (blockquote: quote-block, horizontalrule: horizontal-rule),
+  )
+]
 
 #text(size: 9pt, fill: accent, weight: "bold")[SYNTHÈSE PÉDAGOGIQUE]
 #v(6pt)

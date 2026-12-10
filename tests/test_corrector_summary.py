@@ -331,8 +331,9 @@ def test_pdf_handles_long_multiline_feedback_without_executing_typst(summary_pro
     with pymupdf.open(output) as document:
         text = "\n".join(page.get_text() for page in document)
         assert len(document) > 1
-    assert "Début du commentaire." in text
-    assert "fin du commentaire." in text
+    compact_text = " ".join(text.split())
+    assert "Début du commentaire." in compact_text
+    assert "fin du commentaire." in compact_text
     assert "#panic" in text
 
 
@@ -387,12 +388,55 @@ def test_pdf_renders_question_markdown_and_math(summary_project):
     assert "Remarque importante" in text
 
 
+def test_pdf_renders_markdown_in_question_and_global_appreciations(summary_project):
+    import corrector_summary
+    from database import get_db
+
+    client, project = summary_project
+    db = get_db(project)
+    state = corrector_summary.snapshot(db)
+    for question in state["questions"]:
+        db.execute(
+            "INSERT INTO resumes_correcteur (cle, empreinte, contenu) VALUES (?, ?, ?)",
+            (
+                f"question:{question['id']}",
+                corrector_summary.fingerprint(question["inputs"]),
+                f"### Synthèse {question['question']}\n\n"
+                "**Point fort** et $x^2$.\n\n- Première remarque",
+            ),
+        )
+    state = corrector_summary.snapshot(db)
+    db.execute(
+        "INSERT INTO resumes_correcteur (cle, empreinte, contenu) VALUES (?, ?, ?)",
+        (
+            "global",
+            corrector_summary.fingerprint(state["global"]["inputs"]),
+            "## Bilan général\n\nLa classe maîtrise **les bases**.",
+        ),
+    )
+    db.commit()
+    db.close()
+
+    key = client.get("/api/resume_correcteur").get_json()["project_key"]
+    response = client.post("/api/resume_correcteur/pdf", json={"project_key": key})
+    assert response.status_code == 200
+    with pymupdf.open(stream=response.data, filetype="pdf") as document:
+        text = "\n".join(page.get_text() for page in document)
+    assert "Synthèse Q1" in text
+    assert "Point fort" in text and "Première remarque" in text
+    assert "Bilan général" in text and "les bases" in text
+    assert "### Synthèse" not in text and "## Bilan" not in text
+    assert "les bases" in text
+
+
 def test_summary_page_renders_safe_markdown_and_plural_labels(summary_project):
     client, _ = summary_project
     html = client.get("/resume_correcteur").get_data(as_text=True)
     assert "DOMPurify.sanitize(marked.parse(" in html
     assert "MathJax.typesetPromise([target])" in html
     assert "renderQuestionMarkdown(question?.texte_question" in html
+    assert "renderSummaryMarkdown(document.getElementById('questionSummary')" in html
+    assert "renderSummaryMarkdown(document.getElementById('globalSummary')" in html
     assert "note(s)" not in html and "commentaire(s)" not in html
 
 
