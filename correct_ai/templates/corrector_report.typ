@@ -64,6 +64,34 @@
 #v(3pt)
 #text(size: 14pt, fill: muted)[#text(data.titre)]
 #v(14pt)
+
+#block(width: 100%, breakable: false)[
+  #text(size: 16pt, weight: "bold")[Appréciation globale de la classe]
+  #v(8pt)
+]
+#feedback(data.appreciation_globale)
+#v(16pt)
+
+#text(size: 16pt, weight: "bold")[Graphiques du bilan]
+#v(3pt)
+#text(size: 9pt, fill: muted)[Illustrations générées depuis les données actuelles de la classe.]
+#v(8pt)
+#if data.graphiques.len() > 0 {
+  grid(
+    columns: (1fr, 1fr),
+    column-gutter: 12pt,
+    row-gutter: 10pt,
+    ..data.graphiques.map(graph => block(width: 100%, breakable: false)[
+      #text(size: 8.5pt, weight: "bold", fill: muted)[#text(graph.titre)]
+      #v(4pt)
+      #image(graph.fichier, width: 100%)
+    ])
+  )
+} else [
+  #text(size: 9pt, fill: muted)[Aucun graphique disponible.]
+]
+#v(16pt)
+
 #block(width: 100%, fill: rgb("#edf5f0"), inset: 14pt, radius: 3pt)[
   #grid(
     columns: (1fr, 1fr, 1fr, 1fr),
@@ -123,11 +151,3 @@
   feedback(question.appreciation)
   v(14pt)
 }
-
-#block(width: 100%, breakable: false)[
-  #line(length: 100%, stroke: 0.5pt + line-color)
-  #v(12pt)
-  #text(size: 16pt, weight: "bold")[Appréciation globale de la classe]
-  #v(8pt)
-]
-#feedback(data.appreciation_globale)

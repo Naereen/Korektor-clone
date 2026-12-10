@@ -3037,7 +3037,9 @@ def api_resume_correcteur_pdf():
         _summary_log("info", "rapport PDF", "Compilation Typst démarrée", project_dir=project_dir)
         state = _summary_snapshot(project_dir)
         output = Path(project_dir) / "exports_pdf" / "Resume_correcteur.pdf"
-        corrector_pdf.generate_corrector_pdf(state, project_name, output)
+        corrector_pdf.generate_corrector_pdf(
+            state, project_name, output, project_dir=project_dir
+        )
         _summary_log("info", "rapport PDF", f"Rapport généré : {output}", project_dir=project_dir)
         return send_file(
             output.resolve(), mimetype="application/pdf", as_attachment=True,

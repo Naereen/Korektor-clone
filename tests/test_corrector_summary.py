@@ -262,6 +262,14 @@ def test_pdf_export_uses_current_summaries_and_statistics(summary_project):
     assert "2 notes" in text and "2 commentaires LLM" in text
     assert any("Q2" in page and "Appréciation Q2" in page for page in pages)
     assert "NOM SECRET" not in text
+    assert "Appréciation globale de la classe" in text
+    assert "Graphiques du bilan" in text
+    assert "Distribution des notes / 20" in text
+    assert text.index("Appréciation globale de la classe") < text.index("Graphiques du bilan")
+    assert text.index("Graphiques du bilan") < text.index("Q1")
+    assert len(graphs := list((Path(project) / "graphiques_notes").glob("*.png"))) == 5
+    with pymupdf.open(output) as document:
+        assert sum(len(page.get_images()) for page in document) >= 5
 
     db = get_db(project)
     db.execute("UPDATE corrections SET commentaire_llm = 'Changé' WHERE bareme_id = 1")
