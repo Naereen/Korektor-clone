@@ -1820,7 +1820,12 @@ def api_student_pdf(copie_id):
         pdf_path = Path(config.get_path("exports_pdf", f"Copie_{copie_id:02d}.pdf")).resolve()
         if request.args.get("refresh") == "1" or not pdf_path.is_file():
             pdf_path.parent.mkdir(parents=True, exist_ok=True)
-            generate_student_pdf(copie_id, str(db_path), str(pdf_path))
+            generate_student_pdf(
+                copie_id,
+                str(db_path),
+                str(pdf_path),
+                provider=get_provider(config.inference_provider),
+            )
         return send_file(pdf_path, mimetype="application/pdf", as_attachment=False)
     except (OSError, RuntimeError, sqlite3.Error) as error:
         app.logger.exception("Impossible de générer le PDF de la copie %s", copie_id)
@@ -1854,7 +1859,10 @@ def api_generate_all_student_pdfs():
     for copy_id in copy_ids:
         try:
             generate_student_pdf(
-                copy_id, str(db_path), str(output_dir / f"Copie_{copy_id:02d}.pdf")
+                copy_id,
+                str(db_path),
+                str(output_dir / f"Copie_{copy_id:02d}.pdf"),
+                provider=get_provider(config.inference_provider),
             )
             generated += 1
         except (OSError, RuntimeError, sqlite3.Error) as error:

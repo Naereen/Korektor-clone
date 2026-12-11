@@ -80,7 +80,16 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
         return real_compile(input_path, **kwargs)
 
     monkeypatch.setattr("correct_ai.pdf_builder.typst.compile", capture_compile)
-    result = generate_student_pdf(1, str(tmp_path / "korektor.db"), "rapports_pdf/Copie_01.pdf")
+    monkeypatch.setattr(
+        "correct_ai.pdf_builder.ask_llm",
+        lambda provider, prompt, **kwargs: "Synthèse générale de la copie.",
+    )
+    result = generate_student_pdf(
+        1,
+        str(tmp_path / "korektor.db"),
+        "rapports_pdf/Copie_01.pdf",
+        provider="fake",
+    )
 
     assert result == str(tmp_path / "rapports_pdf" / "Copie_01.pdf")
     assert captured["nom"] == "Éloi" and captured["prenom"] == "Anaïs"
@@ -97,6 +106,8 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
     assert captured["questions"][0]["appreciation"] == "Attention : si $n = 0$, alors $p + 1$ et $p >= 0$."
     assert captured["questions"][0]["crop_image_path"] == "question-1.png"
     assert captured["questions"][1]["crop_image_path"] == ""
+    assert captured["performance_chart_path"] == "performance-chart.png"
+    assert captured["appreciation_generale"] == "Synthèse générale de la copie."
     with pymupdf.open(result) as document:
         page_texts = [page.get_text() for page in document]
         text = "\n".join(page_texts)
@@ -107,6 +118,9 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
         assert "n = 0" in text
         assert "p + 1" in text
         assert "p >= 0" in text
+        assert "Appréciation générale" in text
+        assert "Synthèse générale de la copie." in text
+        assert "Résultats détaillés" in text
         assert text.index("Thème test") < text.index("Q1") < text.index("Énoncé")
         assert text.count("Choisir") == 1
         assert text.count("une option") == 1

@@ -11,8 +11,14 @@ from pathlib import Path
 from typing import Any
 
 import typst
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
 
+from correct_ai import corrector_summary
 from correct_ai.image_processing import is_valid_question_box
+from correct_ai.llm_providers import ask_llm
 
 TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "student_report.typ"
 _QUESTION_HEADING = re.compile(r"(?m)^\s*\*\*(Q[\w.-]+)\.\*\*\s*")
@@ -169,7 +175,81 @@ def _has_usable_crop_metadata(value: str | None) -> bool:
     )
 
 
-def generate_student_pdf(copie_id: int, db_path: str, output_pdf_path: str) -> str:
+def _performance_chart_path(rubric: list[sqlite3.Row], work_dir: Path) -> str:
+    """Create a compact rubric-versus-score bar chart for the student report."""
+    labels = [str(row["question"]) for row in rubric]
+    maximums = [float(row["points"] or 0) for row in rubric]
+    scores = [
+        float(row["note_prof"] if row["validee_par_prof"] else row["note_llm"])
+        if (row["note_prof"] if row["validee_par_prof"] else row["note_llm"]) is not None
+        else 0.0
+        for row in rubric
+    ]
+    if not labels:
+        return ""
+
+    fig, ax = plt.subplots(figsize=(max(6, 0.55 * len(labels)), 3.2))
+    x = np.arange(len(labels))
+    width = 0.36
+    ax.bar(x - width / 2, maximums, width, label="Barème", color="#1769aa")
+    ax.bar(x + width / 2, scores, width, label="Points obtenus", color="#72be8f")
+    ax.set_xticks(x, labels, rotation=45, ha="right")
+    ax.set_ylabel("Points")
+    ax.set_ylim(bottom=0)
+    ax.grid(axis="y", alpha=.22)
+    ax.legend(loc="upper center", ncol=2, frameon=False)
+    fig.tight_layout()
+    path = work_dir / "performance-chart.png"
+    fig.savefig(path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    return path.name
+
+
+def _student_general_appreciation(database_path: Path, copie_id: int, provider=None) -> str:
+    """Return a saved or newly generated general appreciation for a copy."""
+    key = f"copie:{copie_id}"
+    with sqlite3.connect(database_path) as db:
+        db.row_factory = sqlite3.Row
+        inputs = corrector_summary.student_appreciation_inputs(db, copie_id)
+        fingerprint = corrector_summary.fingerprint(inputs)
+        saved = db.execute(
+            "SELECT empreinte, contenu FROM resumes_correcteur WHERE cle = ?", (key,)
+        ).fetchone()
+        if saved and saved["empreinte"] == fingerprint:
+            return str(saved["contenu"]).strip()
+
+        if provider is None:
+            return "Appréciation générale non générée."
+
+        try:
+            feedback = ask_llm(
+                provider,
+                corrector_summary.student_appreciation_prompt(inputs),
+                system_prompt="Tu es un enseignant qui rédige un bilan pédagogique précis et bienveillant.",
+                thinking=False,
+            )
+        except Exception:
+            return "Appréciation générale non disponible : le fournisseur LLM n’a pas répondu."
+        if not isinstance(feedback, str) or not feedback.strip():
+            return "Appréciation générale non disponible : réponse LLM vide."
+
+        db.execute(
+            """INSERT INTO resumes_correcteur (cle, empreinte, contenu, date_generation)
+               VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+               ON CONFLICT(cle) DO UPDATE SET empreinte = excluded.empreinte,
+               contenu = excluded.contenu, date_generation = CURRENT_TIMESTAMP""",
+            (key, fingerprint, feedback.strip()),
+        )
+        db.commit()
+        return feedback.strip()
+
+
+def generate_student_pdf(
+    copie_id: int,
+    db_path: str,
+    output_pdf_path: str,
+    provider=None,
+) -> str:
     """Compile a student's illustrated feedback PDF and return its output path.
 
     Scores use the teacher's validated mark when available, otherwise the AI
@@ -237,6 +317,9 @@ def generate_student_pdf(copie_id: int, db_path: str, output_pdf_path: str) -> s
     with tempfile.TemporaryDirectory(prefix=".student-report-", dir=TEMPLATE_PATH.parent) as temp:
         work_dir = Path(temp)
         shutil.copyfile(TEMPLATE_PATH, work_dir / TEMPLATE_PATH.name)
+        shutil.copytree(TEMPLATE_PATH.parent / "vendor", work_dir / "vendor")
+        performance_chart = _performance_chart_path(rubric, work_dir)
+        general_appreciation = _student_general_appreciation(database_path, copie_id, provider)
         questions = []
         for index, row in enumerate(rubric, start=1):
             grade = row["note_prof"] if row["validee_par_prof"] else row["note_llm"]
@@ -305,6 +388,11 @@ def generate_student_pdf(copie_id: int, db_path: str, output_pdf_path: str) -> s
                     if line.startswith("# ")
                 ),
                 "Correction de copie",
+            ),
+            "performance_chart_path": performance_chart,
+            "appreciation_generale": _markdown_to_typst(
+                general_appreciation,
+                allow_raw_typst=False,
             ),
             "questions": questions,
         }

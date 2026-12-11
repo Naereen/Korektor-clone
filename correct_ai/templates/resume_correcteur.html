@@ -27,7 +27,7 @@
     .summary-editor-tabs { display: flex; gap: 4px; }
     .summary-editor-tabs .btn { border-radius: 6px; }
     .summary-editor-pane { margin-top: 10px; }
-    .summary-editor-pane textarea { min-height: 220px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: .88rem; resize: vertical; }
+    .summary-editor-pane textarea { min-height: 400px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: .88rem; resize: vertical; }
     .summary-detail, .summary-global { padding: 22px 24px; min-width: 0; }
     .summary-detail { max-height: 65vh; overflow-y: auto; }
     .summary-global { border-top: 1px solid #d9e1dd; background: #f8faf9; }
@@ -94,10 +94,10 @@
                 <h3 class="h6 mb-0" id="summaryEditorTitle">Appréciation</h3>
                 <div class="d-flex align-items-center gap-2">
                     <div class="summary-editor-tabs" role="tablist" aria-label="Vue de la synthèse">
-                        <button type="button" class="btn btn-sm btn-outline-secondary active" id="summaryMarkdownTab" role="tab" aria-selected="true">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="summaryMarkdownTab" role="tab" aria-selected="false">
                             <i class="bi bi-code-slash"></i> Markdown
                         </button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary" id="summaryPreviewTab" role="tab" aria-selected="false">
+                        <button type="button" class="btn btn-sm btn-outline-secondary active" id="summaryPreviewTab" role="tab" aria-selected="true">
                             <i class="bi bi-eye"></i> Aperçu
                         </button>
                     </div>
@@ -106,7 +106,7 @@
                     </button>
                 </div>
             </div>
-            <div class="summary-editor-pane" id="summaryMarkdownPane">
+            <div class="summary-editor-pane d-none" id="summaryMarkdownPane">
                 <textarea class="form-control" id="summaryMarkdownEditor" spellcheck="true" placeholder="Sélectionnez une synthèse disponible."></textarea>
             </div>
             <div class="summary-editor-pane d-none" id="summaryPreviewPane">

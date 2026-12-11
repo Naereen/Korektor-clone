@@ -468,7 +468,7 @@ def test_student_pdf_is_generated_inline_then_reused(project_client, monkeypatch
     db.close()
     calls = []
 
-    def fake_generate(copy_id, db_path, output_path):
+    def fake_generate(copy_id, db_path, output_path, provider=None):
         calls.append((copy_id, db_path, output_path))
         make_pdf(output_path)
         return str(output_path)
@@ -495,7 +495,7 @@ def test_generate_all_student_pdfs_reports_partial_failure(project_client, monke
     db.commit()
     db.close()
 
-    def fake_generate(copy_id, db_path, output_path):
+    def fake_generate(copy_id, db_path, output_path, provider=None):
         if copy_id == 2:
             raise RuntimeError("Typst indisponible pour cette copie")
         make_pdf(output_path)
@@ -556,7 +556,7 @@ def test_student_pdf_missing_copy_and_compilation_error(project_client, monkeypa
     assert missing.status_code == 404
     assert "introuvable" in missing.get_json()["error"]
 
-    def fail_generation(*args):
+    def fail_generation(*args, **kwargs):
         raise RuntimeError("Échec Typst")
 
     monkeypatch.setattr(app_module, "generate_student_pdf", fail_generation)
@@ -597,7 +597,7 @@ def test_generate_all_student_pdfs_success(project_client, monkeypatch):
     db.commit()
     db.close()
 
-    def fake_generate(copy_id, db_path, output_path):
+    def fake_generate(copy_id, db_path, output_path, provider=None):
         make_pdf(output_path)
         return str(output_path)
 

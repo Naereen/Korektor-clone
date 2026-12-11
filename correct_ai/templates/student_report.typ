@@ -12,6 +12,8 @@
   note_sur_20: "Non disponible",
   moyenne_sur_20: "Non disponible",
   titre: "Aucune donnée de rapport fournie",
+  performance_chart_path: "",
+  appreciation_generale: "Appréciation générale non générée.",
   questions: (),
 )
 #let data-path = sys.inputs.at("report-data-path", default: none)
@@ -100,6 +102,18 @@
   )
 ]
 #v(15pt)
+
+#if get-field(data, "appreciation_generale", "") != "" {
+  panel("Appréciation générale", rich-text-comment(get-field(data, "appreciation_generale", "")), rgb("#f4f7fb"), rgb("#355c7d"))
+  v(10pt)
+}
+
+#if get-field(data, "performance_chart_path", "") != "" {
+  panel("Résultats détaillés", align(center)[
+    #image(get-field(data, "performance_chart_path", ""), width: 100%)
+  ], rgb("#f8faf9"), rgb("#54766d"))
+  v(15pt)
+}
 
 #for question in get-field(data, "questions", ()) {
   [
