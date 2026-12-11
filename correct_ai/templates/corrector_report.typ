@@ -58,6 +58,23 @@
   )
 ]
 
+#let panel(title, content, shade, rule) = block(
+  width: 100%,
+  breakable: true,
+  fill: shade,
+  stroke: (left: 2pt + rule),
+  inset: (x: 11pt, y: 9pt),
+  radius: 2pt,
+)[
+  #text(size: 8pt, weight: "bold", fill: rule)[#title]
+  #v(4pt)
+  #eval(
+    content,
+    mode: "markup",
+    scope: (blockquote: quote-block, horizontalrule: horizontal-rule),
+  )
+]
+
 #text(size: 9pt, fill: accent, weight: "bold")[SYNTHÈSE PÉDAGOGIQUE]
 #v(6pt)
 #text(size: 24pt, weight: "bold")[Résumé du correcteur]
@@ -69,7 +86,7 @@
   #text(size: 16pt, weight: "bold")[Appréciation globale de la classe]
   #v(8pt)
 ]
-#feedback(data.appreciation_globale)
+#panel("Appréciation globale", data.appreciation_globale, rgb("#edf5f8"), rgb("#356b8b"))
 #v(16pt)
 
 #text(size: 16pt, weight: "bold")[Graphiques du bilan]
@@ -87,6 +104,7 @@
       #image(graph.fichier, width: 100%)
     ])
   )
+
 } else [
   #text(size: 9pt, fill: muted)[Aucun graphique disponible.]
 ]
@@ -139,15 +157,13 @@
   ]
   if question.enonce != "" {
     v(6pt)
-    block(width: 100%, sticky: true)[
-      #text(size: 9pt, fill: muted, eval(
-        question.enonce,
-        mode: "markup",
-        scope: (blockquote: quote-block, horizontalrule: horizontal-rule),
-      ))
-    ]
+    panel("Énoncé", question.enonce, rgb("#eef3f6"), rgb("#356b8b"))
+  }
+  if question.corrige != "" {
+    v(7pt)
+    panel("Correction", question.corrige, rgb("#edf8f1"), rgb("#207a50"))
   }
   v(8pt)
-  feedback(question.appreciation)
+  panel("Synthèse des appréciations", question.appreciation, rgb("#fdf0ef"), rgb("#ba3835"))
   v(14pt)
 }

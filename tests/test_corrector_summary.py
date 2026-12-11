@@ -431,6 +431,9 @@ def test_pdf_renders_markdown_in_question_and_global_appreciations(summary_proje
 
     client, project = summary_project
     db = get_db(project)
+    db.execute(
+        "UPDATE bareme SET reponse_attendue = 'Correction attendue pour Q1' WHERE question = 'Q1'"
+    )
     state = corrector_summary.snapshot(db)
     for question in state["questions"]:
         db.execute(
@@ -461,6 +464,11 @@ def test_pdf_renders_markdown_in_question_and_global_appreciations(summary_proje
         text = "\n".join(page.get_text() for page in document)
     assert "Synthèse Q1" in text
     assert "Point fort" in text and "Première remarque" in text
+    assert "Énoncé" in text
+    assert "Correction" in text
+    assert "Correction attendue pour Q1" in text
+    assert "Synthèse des appréciations" in text
+    assert text.index("Énoncé") < text.index("Correction") < text.index("Synthèse des appréciations")
     assert "Bilan général" in text and "les bases" in text
     assert "### Synthèse" not in text and "## Bilan" not in text
     assert "les bases" in text

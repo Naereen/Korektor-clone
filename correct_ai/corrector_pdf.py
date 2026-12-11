@@ -190,6 +190,19 @@ def generate_corrector_pdf(state, project_name, output_path, project_dir=None):
 
     overview = state["global"]["inputs"]
     totals = overview["notes_totales"]
+    corrections_by_question = {}
+    db_path = project_dir / "korektor.db"
+    if db_path.is_file():
+        try:
+            with sqlite3.connect(db_path) as db:
+                db.row_factory = sqlite3.Row
+                for row in db.execute(
+                    "SELECT question, reponse_attendue FROM bareme"
+                ):
+                    corrections_by_question[row["question"]] = row["reponse_attendue"] or ""
+        except sqlite3.Error:
+            corrections_by_question = {}
+
     questions = []
     for question in state["questions"]:
         stats = question["statistiques"]
@@ -197,6 +210,10 @@ def generate_corrector_pdf(state, project_name, output_path, project_dir=None):
             "titre": question["question"],
             "enonce": _markdown_to_typst(question["texte_question"], allow_raw_typst=False)
             if question["texte_question"] else "",
+            "corrige": _markdown_to_typst(
+                corrections_by_question.get(question["question"], ""),
+                allow_raw_typst=False,
+            ),
             "points": _number(question["points"]),
             "minimum": _number(stats["minimum"]),
             "moyenne": _number(stats["moyenne"]),
