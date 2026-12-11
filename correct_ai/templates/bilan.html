@@ -106,7 +106,10 @@
                 <h5 class="mb-0"><i class="bi bi-sliders"></i> Transformation affine des notes</h5>
                 <div class="d-flex gap-2">
                     <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#score-range-modal">
-                        <i class="bi bi-bullseye"></i> Ajuster automatiquement pour un min et un max précisés (2/20 à 18/20 par défaut) ?
+                        <i class="bi bi-bullseye"></i> Ajuster pour fixer les extremas précisés (2/20 à 18/20 par défaut) ?
+                    </button>
+                    <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#score-average-modal">
+                        <i class="bi bi-bar-chart-line"></i> Ajuster automatiquement la moyenne et le maximum ?
                     </button>
                     <button type="button" class="btn btn-outline-secondary btn-sm" id="reset-score-transform">
                         <i class="bi bi-arrow-counterclockwise"></i> Réinitialiser
@@ -171,6 +174,37 @@
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Annuler</button>
                 <button type="button" class="btn btn-primary" id="apply-score-range">Appliquer</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="score-average-modal" tabindex="-1" aria-labelledby="score-average-modal-title" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="score-average-modal-title">Ajuster la moyenne et le maximum</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-6">
+                        <label for="wanted-average" class="form-label">Moyenne voulue / 20</label>
+                        <input type="number" class="form-control" id="wanted-average" min="0" max="20" step="0.1" value="10">
+                    </div>
+                    <div class="col-6">
+                        <label for="wanted-average-max" class="form-label">Maximum voulu / 20</label>
+                        <input type="number" class="form-control" id="wanted-average-max" min="0" max="20" step="0.1" value="18">
+                    </div>
+                </div>
+                <div class="alert alert-info small mt-3 mb-0">
+                    Si une transformation affine exacte est possible, α et β sont calculés pour atteindre les deux objectifs. Sinon, γ reste à 1 et β déplace les notes pour viser la moyenne.
+                </div>
+                <div id="score-average-error" class="text-danger small mt-2" role="alert"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Annuler</button>
+                <button type="button" class="btn btn-primary" id="apply-score-average">Appliquer</button>
             </div>
         </div>
     </div>
@@ -448,6 +482,32 @@ let bilanStats = null;
 const bilanCharts = {};
 const scoreTransform = { alpha: 1, beta: 0, gamma: 1 };
 let scoreTransformTimer = null;
+const scoreTransformStorageKey = 'korektor.bilan.score-transform';
+
+function persistScoreTransform() {
+    try {
+        window.localStorage.setItem(scoreTransformStorageKey, JSON.stringify(scoreTransform));
+    } catch (error) {
+        console.warn('Impossible de sauvegarder la transformation des notes.', error);
+    }
+}
+
+function loadPersistedScoreTransform() {
+    try {
+        const stored = JSON.parse(window.localStorage.getItem(scoreTransformStorageKey));
+        if (!stored || typeof stored !== 'object') return false;
+        const alpha = Number(stored.alpha);
+        const beta = Number(stored.beta);
+        const gamma = Number(stored.gamma);
+        if (!Number.isFinite(alpha) || !Number.isFinite(beta) || !Number.isFinite(gamma)) return false;
+        if (alpha < 0 || alpha > 4 || beta < -10 || beta > 10 || gamma < 0.01 || gamma > 2) return false;
+        setScoreTransform(alpha, beta, gamma, false);
+        return true;
+    } catch (error) {
+        console.warn('Impossible de restaurer la transformation des notes.', error);
+        return false;
+    }
+}
 
 function clampScore(score) {
     return Math.max(0, Math.min(20, score));
@@ -460,6 +520,7 @@ function transformScore(score) {
 }
 
 function setupScoreTransformControls() {
+    loadPersistedScoreTransform();
     const controls = [
         ['alpha-range', 'alpha-value', 'alpha', 2],
         ['beta-range', 'beta-value', 'beta', 2],
@@ -472,6 +533,7 @@ function setupScoreTransformControls() {
             scoreTransform[key] = Number(range.value);
             output.value = Number(range.value).toFixed(digits);
             output.textContent = Number(range.value).toFixed(digits);
+            persistScoreTransform();
             scheduleTransformedRefresh();
         });
     });
@@ -481,9 +543,10 @@ function setupScoreTransformControls() {
     });
 
     document.getElementById('apply-score-range').addEventListener('click', applyWantedScoreRange);
+    document.getElementById('apply-score-average').addEventListener('click', applyWantedAverageAndMaximum);
 }
 
-function setScoreTransform(alpha, beta, gamma) {
+function setScoreTransform(alpha, beta, gamma, persist = true) {
     scoreTransform.alpha = Math.max(0, Math.min(4, Number(alpha)));
     scoreTransform.beta = Math.max(-10, Math.min(10, Number(beta)));
     scoreTransform.gamma = Math.max(0.01, Math.min(2, Number(gamma)));
@@ -497,6 +560,7 @@ function setScoreTransform(alpha, beta, gamma) {
     document.getElementById('beta-value').textContent = scoreTransform.beta.toFixed(2);
     document.getElementById('gamma-value').value = scoreTransform.gamma.toFixed(2);
     document.getElementById('gamma-value').textContent = scoreTransform.gamma.toFixed(2);
+    if (persist) persistScoreTransform();
     scheduleTransformedRefresh();
 }
 
@@ -550,6 +614,85 @@ function applyWantedScoreRange() {
     setScoreTransform(alpha, beta, 1);
 
     bootstrap.Modal.getInstance(document.getElementById('score-range-modal'))?.hide();
+}
+
+function applyWantedAverageAndMaximum() {
+    const averageInput = document.getElementById('wanted-average');
+    const maximumInput = document.getElementById('wanted-average-max');
+    const errorElement = document.getElementById('score-average-error');
+    const wantedAverage = Number(averageInput.value);
+    const wantedMaximum = Number(maximumInput.value);
+
+    errorElement.className = 'text-danger small mt-2';
+    errorElement.textContent = '';
+    if (!Number.isFinite(wantedAverage) || !Number.isFinite(wantedMaximum)
+        || wantedAverage < 0 || wantedAverage > 20
+        || wantedMaximum < 0 || wantedMaximum > 20
+        || wantedMaximum <= wantedAverage) {
+        errorElement.textContent =
+            'La moyenne doit être inférieure au maximum, tous deux entre 0 et 20.';
+        return;
+    }
+
+    const rawScores = (bilanStats?.notes || [])
+        .map(note => {
+            const total = Number(note.total);
+            return bilanStats.max_points > 0 && Number.isFinite(total)
+                ? total / bilanStats.max_points * 20
+                : NaN;
+        })
+        .filter(score => Number.isFinite(score));
+    if (rawScores.length === 0) {
+        errorElement.textContent = 'Aucune note disponible pour effectuer cet ajustement.';
+        return;
+    }
+
+    const rawAverage = rawScores.reduce((sum, score) => sum + score, 0) / rawScores.length;
+    const rawMaximum = Math.max(...rawScores);
+    if (rawMaximum <= rawAverage) {
+        errorElement.textContent = 'Les notes actuelles ne permettent pas d’ajuster moyenne et maximum.';
+        return;
+    }
+
+    const exactAlpha = (wantedMaximum - wantedAverage) / (rawMaximum - rawAverage);
+    const exactBeta = wantedAverage - exactAlpha * rawAverage;
+    const exactTransformed = rawScores.map(score =>
+        exactAlpha * score + exactBeta
+    );
+    const exactMean = exactTransformed.reduce((sum, score) => sum + score, 0) / exactTransformed.length;
+    const exactMax = Math.max(...exactTransformed);
+    const exactIsPossible =
+        exactAlpha >= 0 && exactAlpha <= 4
+        && exactBeta >= -10 && exactBeta <= 10
+        && exactTransformed.every(score => score >= 0 && score <= 20)
+        && Math.abs(exactMean - wantedAverage) < 0.05
+        && Math.abs(exactMax - wantedMaximum) < 0.05;
+
+    if (exactIsPossible) {
+        setScoreTransform(exactAlpha, exactBeta, 1);
+        errorElement.className = 'text-success small mt-2';
+        errorElement.textContent =
+            `Transformation exacte appliquée : α=${exactAlpha.toFixed(3)}, β=${exactBeta.toFixed(3)}.`;
+    } else {
+        const meanForBeta = beta => rawScores
+            .map(score => Math.max(0, Math.min(20, score + beta)))
+            .reduce((sum, score) => sum + score, 0) / rawScores.length;
+
+        let low = -10;
+        let high = 10;
+        for (let index = 0; index < 50; index += 1) {
+            const middle = (low + high) / 2;
+            if (meanForBeta(middle) < wantedAverage) low = middle;
+            else high = middle;
+        }
+        const beta = (low + high) / 2;
+        setScoreTransform(1, beta, 1);
+        errorElement.className = 'text-warning small mt-2';
+        errorElement.textContent =
+            `Transformation approximative appliquée avec α=1 et β=${beta.toFixed(3)} pour viser la moyenne.`;
+    }
+
+    bootstrap.Modal.getInstance(document.getElementById('score-average-modal'))?.hide();
 }
 
 function graphTitle(context, filename) {
@@ -751,21 +894,21 @@ function renderClassProfile(averages) {
     replaceChart('profile', 'class-profile-chart', {
         type: 'line',
         data: { labels: averages.map(row => row.question), datasets: [
-            { label: 'Barème / 20', data: averages.map(row => 20), borderColor: '#1769aa', backgroundColor: '#1769aa', tension: 0.25 },
+            { label: 'Barème', data: averages.map(row => Number(row.points) || 0), borderColor: '#1769aa', backgroundColor: '#1769aa', tension: 0.25 },
             {
                 label: 'Moyenne de la classe',
                 data: averages.map(row => {
-                    const rawScore20 = row.points > 0
-                        ? Number(row.moyenne || 0) / Number(row.points) * 20
-                        : 0;
-                    return transformScore(rawScore20);
+                    const maximum = Number(row.points) || 0;
+                    if (maximum <= 0) return 0;
+                    const rawScore20 = Number(row.moyenne || 0) / maximum * 20;
+                    return transformScore(rawScore20) / 20 * maximum;
                 }),
                 borderColor: '#1f6f4a',
                 backgroundColor: '#1f6f4a',
                 tension: 0.25
             }
         ] },
-        options: { maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 20, title: { display: true, text: 'Note / 20' } } }, plugins: {
+        options: { maintainAspectRatio: false, scales: { y: { beginAtZero: true, title: { display: true, text: 'Points' } } }, plugins: {
             title: {
                 display: true,
                 text: graphTitle('Profil moyen de la classe', 'profil-moyen-de-la-classe.png'),

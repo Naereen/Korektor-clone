@@ -65,6 +65,12 @@ class TestBilanPage:
         assert 'id="score-range-modal"' in content
         assert "function transformScore(score)" in content
         assert "function refreshTransformedBilan()" in content
+        assert "korektor.bilan.score-transform" in content
+        assert "persistScoreTransform()" in content
+        assert "loadPersistedScoreTransform()" in content
+        assert 'id="score-average-modal"' in content
+        assert 'id="apply-score-average"' in content
+        assert "function applyWantedAverageAndMaximum()" in content
 
 
 class TestBilanApi:
