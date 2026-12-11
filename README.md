@@ -24,6 +24,7 @@
 ## Installation
 
 1.  **Prérequis** : Python 3.12+, [uv](https://docs.astral.sh/uv/)
+    Les dépendances frontend JavaScript/CSS (Bootstrap, CodeMirror, Chart.js, Plotly, marked, DOMPurify, Highlight.js, MathJax, etc.) sont déjà installées localement dans `correct_ai/cdn/` et aucune requête CDN n'est nécessaire au fonctionnement de l'interface.
 2.  **Créer l'environnement virtuel et installer les dépendances** :
     ```bash
     uv venv
