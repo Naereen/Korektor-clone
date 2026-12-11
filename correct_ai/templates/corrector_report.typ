@@ -9,7 +9,7 @@
   paper: "a4",
   margin: (x: 2cm, top: 2cm, bottom: 1.8cm),
   header: context [
-    #text(size: 8pt, fill: muted, weight: "bold")[KOREKTOR  /  BILAN DE CLASSE]
+    #text(size: 8pt, fill: muted, weight: "bold")[Bilan de correction pour la classe]
     #h(1fr)
     #text(size: 8pt, fill: muted)[#datetime.today().display("[day]/[month]/[year]")]
     #v(3pt)

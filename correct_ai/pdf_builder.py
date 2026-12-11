@@ -116,7 +116,29 @@ def _markdown_to_typst(content: str, *, allow_raw_typst: bool = True) -> str:
     except subprocess.CalledProcessError as error:
         detail = error.stderr.strip() or "erreur inconnue"
         raise RuntimeError(f"Conversion Markdown vers Typst impossible : {detail}") from error
-    return result.stdout.strip()
+    converted = result.stdout.strip()
+
+    # Pandoc 3 serializes some common mathematical operators as Typst
+    # identifiers (eq, plus, gt.eq). Typst can render those as ordinary words;
+    # replace them inside inline math spans with their actual operators.
+    operators = {
+        "gt.eq": ">=",
+        "lt.eq": "<=",
+        "neq": "!=",
+        "eq": "=",
+        "plus": "+",
+        "minus": "-",
+        "times": "*",
+    }
+    inline_math = re.compile(r"(?<!\$)\$([^$\n]+)\$(?!\$)")
+
+    def normalize_math(match: re.Match[str]) -> str:
+        expression = match.group(1)
+        for operator, symbol in operators.items():
+            expression = re.sub(rf"\b{re.escape(operator)}\b", symbol, expression)
+        return f"${expression}$"
+
+    return inline_math.sub(normalize_math, converted)
 
 
 def _image_path(project_dir: Path, crop_path: str | None, work_dir: Path, index: int) -> str:
@@ -245,7 +267,11 @@ def generate_student_pdf(copie_id: int, db_path: str, output_pdf_path: str) -> s
                     ],
                     "enonce": _markdown_to_typst(_report_text(statement)),
                     "corrige": _markdown_to_typst(_report_text(answer)),
-                    "appreciation": _report_text(comment) or "Aucune appréciation.",
+                    "appreciation": (
+                        _markdown_to_typst(_report_text(comment), allow_raw_typst=False)
+                        if comment
+                        else "Aucune appréciation."
+                    ),
                     "note": _score(grade, float(row["points"])),
                     "crop_image_path": _image_path(
                         project_dir,

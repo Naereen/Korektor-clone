@@ -93,6 +93,34 @@ def test_summary_generation_and_invalidation(summary_project, monkeypatch):
     assert not state["global"]["pret"]
 
 
+def test_manual_markdown_summary_can_be_saved(summary_project, monkeypatch):
+    import app
+
+    client, _ = summary_project
+    monkeypatch.setattr(app, "ask_llm", lambda *args, **kwargs: "Synthèse initiale")
+    key = client.get("/api/resume_correcteur").get_json()["project_key"]
+    assert client.post(
+        "/api/resume_correcteur",
+        json={"project_key": key, "question_id": 1},
+    ).status_code == 200
+
+    response = client.post(
+        "/api/resume_correcteur",
+        json={
+            "project_key": key,
+            "question_id": 1,
+            "content": "**Synthèse éditée**\n\n- Point 1\n- Point 2",
+        },
+    )
+    assert response.status_code == 200
+    state = client.get("/api/resume_correcteur").get_json()
+    assert state["questions"][0]["resume"] == "**Synthèse éditée**\n\n- Point 1\n- Point 2"
+    assert client.post(
+        "/api/resume_correcteur",
+        json={"project_key": key, "question_id": 1, "content": "   "},
+    ).status_code == 400
+
+
 def test_empty_comments_and_generation_errors(summary_project, monkeypatch):
     import app
     from database import get_db
@@ -444,8 +472,19 @@ def test_summary_page_renders_safe_markdown_and_plural_labels(summary_project):
     assert "DOMPurify.sanitize(marked.parse(" in html
     assert "MathJax.typesetPromise([target])" in html
     assert "renderQuestionMarkdown(question?.texte_question" in html
-    assert "renderSummaryMarkdown(document.getElementById('questionSummary')" in html
-    assert "renderSummaryMarkdown(document.getElementById('globalSummary')" in html
+    assert "function setSummaryEditor(" in html
+    assert "status-success" in html
+    assert "status-progress" in html
+    assert "status-empty" in html
+    assert "status-failed" in html
+    assert 'id="regenerateOne"' in html
+    assert "Synthèse globale" in html
+    assert "function renderSummaries()" in html
+    assert 'id="summaryMarkdownTab"' in html
+    assert 'id="summaryPreviewTab"' in html
+    assert 'id="summaryMarkdownEditor"' in html
+    assert 'id="saveSummaryMarkdown"' in html
+    assert ".summary-detail { max-height: 65vh; overflow-y: auto; }" in html
     assert "note(s)" not in html and "commentaire(s)" not in html
 
 

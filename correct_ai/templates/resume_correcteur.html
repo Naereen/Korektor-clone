@@ -14,7 +14,22 @@
     .summary-item-title { display: block; font-weight: 650; }
     .summary-item-meta, .summary-item-stats { display: block; font-size: .79rem; color: #5d7168; margin-top: 3px; }
     .summary-item-stats { font-variant-numeric: tabular-nums; }
+    .summary-item.status-success { background: rgba(25, 135, 84, .09); }
+    .summary-item.status-progress { background: rgba(255, 193, 7, .16); }
+    .summary-item.status-empty { background: rgba(108, 117, 125, .07); }
+    .summary-item.status-failed { background: rgba(220, 53, 69, .09); }
+    .summary-item.status-success.active { border-left-color: #198754; }
+    .summary-item.status-progress.active { border-left-color: #d48a00; }
+    .summary-item.status-empty.active { border-left-color: #6c757d; }
+    .summary-item.status-failed.active { border-left-color: #dc3545; }
+    .summary-detail-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .summary-editor-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .summary-editor-tabs { display: flex; gap: 4px; }
+    .summary-editor-tabs .btn { border-radius: 6px; }
+    .summary-editor-pane { margin-top: 10px; }
+    .summary-editor-pane textarea { min-height: 220px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: .88rem; resize: vertical; }
     .summary-detail, .summary-global { padding: 22px 24px; min-width: 0; }
+    .summary-detail { max-height: 65vh; overflow-y: auto; }
     .summary-global { border-top: 1px solid #d9e1dd; background: #f8faf9; }
     .summary-text { white-space: pre-wrap; overflow-wrap: anywhere; }
     .summary-markdown { overflow-wrap: anywhere; }
@@ -46,7 +61,7 @@
 <section class="summary-shell" aria-labelledby="summaryTitle">
     <header class="summary-header d-flex flex-wrap justify-content-between align-items-center gap-3">
         <div>
-            <h1 id="summaryTitle">📓 Résumé correcteur</h1>
+            <h1 id="summaryTitle">📓 Résumé (synthèses des corrections)</h1>
             <div class="text-muted small mt-1">{{ current_project_name }} · Synthèse de la classe</div>
         </div>
         <div>
@@ -55,8 +70,8 @@
                 <span class="form-check-label">Tout régénérer</span>
             </label>
             <button type="button" class="btn btn-success" id="generateSummary">Générer les synthèses</button>
-            <button type="button" class="btn btn-outline-success" id="downloadSummaryPdf" disabled><i class="bi bi-file-earmark-pdf"></i> Rapport PDF</button>
-            <a class="btn btn-outline-secondary" href="/rapports">Rapports PDF <i class="bi bi-arrow-right"></i></a>
+            <button type="button" class="btn btn-outline-success" id="downloadSummaryPdf" disabled><i class="bi bi-file-earmark-pdf"></i> Rapport synthétique (PDF)</button>
+            <a class="btn btn-outline-secondary" href="/rapports">Rapports individuels (anciens PDF) <i class="bi bi-arrow-right"></i></a>
         </div>
     </header>
     <p class="small text-muted px-4 pt-3 mb-0">Les commentaires LLM et les notes anonymisées sont envoyés au fournisseur LLM configuré. Les notes finales utilisent les corrections validées par le professeur ; les statistiques par question incluent toutes les notes disponibles, mais seules les copies entièrement notées comptent dans les notes globales.</p>
@@ -67,18 +82,38 @@
             <div id="summaryList" class="summary-list"></div>
         </aside>
         <div class="summary-detail">
-            <h2 id="questionTitle" class="h5">Question</h2>
+            <div class="summary-detail-header">
+                <h2 id="questionTitle" class="h5 mb-0">Appréciation globale de la classe</h2>
+                <button type="button" class="btn btn-sm btn-outline-success" id="regenerateOne" disabled>
+                    <i class="bi bi-arrow-clockwise"></i> Régénérer
+                </button>
+            </div>
             <div id="questionDescription" class="summary-markdown"></div>
             <p id="questionCoverage" class="small text-muted"></p>
-            <h3 class="h6">Appréciation de la question</h3>
-            <div id="questionSummary" class="summary-text text-muted">Sélectionnez une question.</div>
+            <div class="summary-editor-header">
+                <h3 class="h6 mb-0" id="summaryEditorTitle">Appréciation</h3>
+                <div class="d-flex align-items-center gap-2">
+                    <div class="summary-editor-tabs" role="tablist" aria-label="Vue de la synthèse">
+                        <button type="button" class="btn btn-sm btn-outline-secondary active" id="summaryMarkdownTab" role="tab" aria-selected="true">
+                            <i class="bi bi-code-slash"></i> Markdown
+                        </button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="summaryPreviewTab" role="tab" aria-selected="false">
+                            <i class="bi bi-eye"></i> Aperçu
+                        </button>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-success" id="saveSummaryMarkdown" disabled>
+                        <i class="bi bi-save"></i> Enregistrer
+                    </button>
+                </div>
+            </div>
+            <div class="summary-editor-pane" id="summaryMarkdownPane">
+                <textarea class="form-control" id="summaryMarkdownEditor" spellcheck="true" placeholder="Sélectionnez une synthèse disponible."></textarea>
+            </div>
+            <div class="summary-editor-pane d-none" id="summaryPreviewPane">
+                <div id="questionSummary" class="summary-markdown"></div>
+            </div>
         </div>
     </div>
-    <section class="summary-global" aria-labelledby="globalTitle">
-        <h2 id="globalTitle" class="h5">Appréciation globale de la classe</h2>
-        <p id="globalCoverage" class="small text-muted"></p>
-        <div id="globalSummary" class="summary-text text-muted">Aucune synthèse disponible.</div>
-    </section>
     <section class="summary-logs" aria-labelledby="summaryLogsTitle">
         <div class="summary-logs-header">
             <h2 id="summaryLogsTitle"><i class="bi bi-terminal me-1"></i> Journaux du résumé correcteur</h2>
@@ -111,6 +146,10 @@ window.MathJax = {
 <script>
 let summaryState = null;
 let selectedQuestion = null;
+const summaryInProgress = new Set();
+const summaryFailed = new Set();
+let currentEditorKey = null;
+let editorDirty = false;
 const summaryStatus = document.getElementById('summaryStatus');
 const generateButton = document.getElementById('generateSummary');
 const pdfButton = document.getElementById('downloadSummaryPdf');
@@ -137,6 +176,34 @@ function renderSummaryMarkdown(element, text, isSummary) {
     summaryText(element, text, isSummary);
 }
 
+function setSummaryEditorView(view) {
+    const markdownActive = view === 'markdown';
+    document.getElementById('summaryMarkdownPane').classList.toggle('d-none', !markdownActive);
+    document.getElementById('summaryPreviewPane').classList.toggle('d-none', markdownActive);
+    const markdownTab = document.getElementById('summaryMarkdownTab');
+    const previewTab = document.getElementById('summaryPreviewTab');
+    markdownTab.classList.toggle('active', markdownActive);
+    previewTab.classList.toggle('active', !markdownActive);
+    markdownTab.setAttribute('aria-selected', String(markdownActive));
+    previewTab.setAttribute('aria-selected', String(!markdownActive));
+}
+
+function setSummaryEditor(key, title, content, editable) {
+    if (currentEditorKey !== key) {
+        editorDirty = false;
+    }
+    currentEditorKey = key;
+    document.getElementById('summaryEditorTitle').textContent = title;
+    const editor = document.getElementById('summaryMarkdownEditor');
+    if (!editorDirty) {
+        editor.value = content || '';
+    }
+    editor.disabled = !editable;
+    document.getElementById('saveSummaryMarkdown').disabled = !editable;
+    const preview = document.getElementById('questionSummary');
+    renderSummaryMarkdown(preview, editor.value || (editable ? 'Aucune synthèse disponible.' : 'Aucune synthèse disponible.'), Boolean(editor.value));
+}
+
 function renderQuestionMarkdown(text) {
     const target = document.getElementById('questionDescription');
     if (!window.marked || !window.DOMPurify) {
@@ -157,13 +224,58 @@ function renderQuestionMarkdown(text) {
 function renderSummaries() {
     const list = document.getElementById('summaryList');
     list.replaceChildren();
-    if (!summaryState.questions.some(q => q.id === selectedQuestion)) {
+    if (selectedQuestion !== 'global'
+        && !summaryState.questions.some(q => q.id === selectedQuestion)) {
         selectedQuestion = summaryState.questions[0]?.id ?? null;
     }
+
+    function appendItem(id, titleText, metaText, statusClass, activeTitle) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = `summary-item ${statusClass}` + (id === selectedQuestion ? ' active' : '');
+        const title = document.createElement('span');
+        title.className = 'summary-item-title';
+        title.textContent = titleText;
+        const meta = document.createElement('span');
+        meta.className = 'summary-item-meta';
+        meta.textContent = metaText;
+        button.append(title, meta);
+        button.setAttribute('aria-pressed', String(id === selectedQuestion));
+        button.setAttribute('aria-label', `${activeTitle} — ${metaText}`);
+        button.addEventListener('click', () => { selectedQuestion = id; renderSummaries(); });
+        list.appendChild(button);
+    }
+
+    const global = summaryState.global;
+    const globalStatus = summaryInProgress.has('global')
+        ? 'status-progress'
+        : summaryFailed.has('global')
+            ? 'status-failed'
+            : global.resume
+                ? 'status-success'
+                : 'status-empty';
+    appendItem(
+        'global',
+        'Synthèse globale',
+        global.resume ? 'Synthèse disponible'
+            : global.perime ? 'Synthèse à actualiser'
+            : global.pret ? 'Synthèse non générée'
+            : 'Impossible avec les données actuelles',
+        globalStatus,
+        'Synthèse globale'
+    );
+
+    function questionStatus(question) {
+        if (summaryInProgress.has(question.id)) return 'status-progress';
+        if (summaryFailed.has(question.id)) return 'status-failed';
+        if (question.resume) return 'status-success';
+        return 'status-empty';
+    }
+
     for (const question of summaryState.questions) {
         const button = document.createElement('button');
         button.type = 'button';
-        button.className = 'summary-item' + (question.id === selectedQuestion ? ' active' : '');
+        button.className = `summary-item ${questionStatus(question)}` + (question.id === selectedQuestion ? ' active' : '');
         const title = document.createElement('span');
         title.className = 'summary-item-title';
         title.textContent = question.question;
@@ -173,29 +285,60 @@ function renderSummaries() {
         stats.textContent = `Min ${formatScore(scores.minimum)} · Moy ${formatScore(scores.moyenne)} · Max ${formatScore(scores.maximum)} / ${formatScore(question.points)} (${scores.nombre_notes} notes)`;
         const meta = document.createElement('span');
         meta.className = 'summary-item-meta';
-        meta.textContent = `${question.nombre_commentaires} commentaires${question.perime ? ' · À actualiser' : ''}`;
+        meta.textContent = summaryInProgress.has(question.id)
+            ? 'Génération en cours'
+            : summaryFailed.has(question.id)
+                ? 'Dernière génération en échec'
+                : question.resume
+                    ? 'Synthèse disponible'
+                    : question.perime
+                        ? 'Synthèse à actualiser'
+                        : question.nombre_commentaires
+                            ? 'Synthèse non générée'
+                            : 'Aucun commentaire disponible';
         button.append(title, stats, meta);
         button.setAttribute('aria-pressed', String(question.id === selectedQuestion));
         button.addEventListener('click', () => { selectedQuestion = question.id; renderSummaries(); });
         list.appendChild(button);
     }
-    const question = summaryState.questions.find(q => q.id === selectedQuestion);
-    document.getElementById('questionTitle').textContent = question ? question.question : 'Aucune question disponible';
-    renderQuestionMarkdown(question?.texte_question || '');
-    document.getElementById('questionCoverage').textContent = question
-        ? `${question.nombre_commentaires} commentaires LLM sur ${question.nombre_corrections} corrections · ${question.points} points` : '';
-    renderSummaryMarkdown(document.getElementById('questionSummary'), question?.resume ||
-        (question?.perime ? 'Synthèse périmée : relancez la génération.' :
-        question && !question.nombre_commentaires ? 'Aucun commentaire LLM disponible.' :
-        question ? 'Synthèse non générée.' : 'Ajoutez un barème et des corrections.'), Boolean(question?.resume));
 
-    const global = summaryState.global;
-    const inputs = global.inputs;
-    document.getElementById('globalCoverage').textContent =
-        `${inputs.copies_completes} copies entièrement notées sur ${inputs.nombre_copies} · ${inputs.copies_incompletes} incomplètes exclues des notes · barème : ${inputs.bareme_total} points`;
-    renderSummaryMarkdown(document.getElementById('globalSummary'), global.resume ||
-        (global.perime ? 'Synthèse périmée : relancez la génération.' :
-        global.pret ? 'Synthèse non générée.' : 'Nécessite au moins une copie entièrement notée et les synthèses des questions disponibles.'), Boolean(global.resume));
+    const regenerateButton = document.getElementById('regenerateOne');
+    if (selectedQuestion === 'global') {
+        const inputs = global.inputs;
+        document.getElementById('questionTitle').textContent = 'Synthèse globale';
+        renderQuestionMarkdown('');
+        document.getElementById('questionDescription').innerHTML =
+            '<span class="text-muted">Appréciation générale fondée sur les notes complètes et les synthèses par question.</span>';
+        document.getElementById('questionCoverage').textContent =
+            `${inputs.copies_completes} copies entièrement notées sur ${inputs.nombre_copies} · ${inputs.copies_incompletes} incomplètes exclues des notes · barème : ${inputs.bareme_total} points`;
+        setSummaryEditor(
+            'global',
+            'Synthèse globale',
+            global.resume || '',
+            Boolean(global.resume)
+        );
+        regenerateButton.disabled = !global.pret || summaryInProgress.has('global');
+        regenerateButton.onclick = () => generateOne('global', summaryState.project_key)
+            .catch(error => { summaryStatus.textContent = `Erreur : ${error.message}`; refreshSummaryLogs(); });
+    } else {
+        const question = summaryState.questions.find(q => q.id === selectedQuestion);
+        document.getElementById('questionTitle').textContent = question ? question.question : 'Aucune question disponible';
+        renderQuestionMarkdown(question?.texte_question || '');
+        document.getElementById('questionCoverage').textContent = question
+            ? `${question.nombre_commentaires} commentaires LLM sur ${question.nombre_corrections} corrections · ${question.points} points` : '';
+        setSummaryEditor(
+            question ? `question:${question.id}` : 'empty',
+            question ? question.question : 'Aucune question disponible',
+            question?.resume || '',
+            Boolean(question?.resume)
+        );
+        regenerateButton.disabled = !question?.nombre_commentaires || summaryInProgress.has(question?.id);
+        regenerateButton.onclick = question
+            ? () => generateOne(question.id, summaryState.project_key)
+                .catch(error => { summaryStatus.textContent = `Erreur : ${error.message}`; refreshSummaryLogs(); })
+            : null;
+    }
+
 }
 
 async function loadSummaries() {
@@ -207,12 +350,76 @@ async function loadSummaries() {
     pdfButton.disabled = false;
 }
 
+document.getElementById('summaryMarkdownTab').addEventListener('click', () => setSummaryEditorView('markdown'));
+document.getElementById('summaryPreviewTab').addEventListener('click', () => setSummaryEditorView('preview'));
+document.getElementById('summaryMarkdownEditor').addEventListener('input', event => {
+    editorDirty = true;
+    renderSummaryMarkdown(
+        document.getElementById('questionSummary'),
+        event.target.value,
+        Boolean(event.target.value)
+    );
+});
+document.getElementById('saveSummaryMarkdown').addEventListener('click', async () => {
+    if (!summaryState || !currentEditorKey) return;
+    const saveButton = document.getElementById('saveSummaryMarkdown');
+    const isGlobal = currentEditorKey === 'global';
+    const questionId = isGlobal
+        ? 'global'
+        : Number(currentEditorKey.slice('question:'.length));
+    saveButton.disabled = true;
+    try {
+        const response = await fetch('/api/resume_correcteur', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                project_key: summaryState.project_key,
+                question_id: questionId,
+                content: document.getElementById('summaryMarkdownEditor').value
+            })
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Enregistrement impossible.');
+        editorDirty = false;
+        summaryStatus.textContent = 'Synthèse enregistrée.';
+        await loadSummaries();
+        await refreshSummaryLogs();
+    } catch (error) {
+        summaryStatus.textContent = `Erreur : ${error.message}`;
+        saveButton.disabled = false;
+    }
+});
+
 async function refreshSummaryLogs() {
     const list = document.getElementById('summaryLogList');
     try {
         const response = await fetch('/api/resume_correcteur/logs');
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || 'Lecture des journaux impossible.');
+        if (summaryState) {
+            for (const entry of data.logs || []) {
+                if (entry.action === 'synthèse globale' && entry.level === 'error') {
+                    summaryFailed.add('global');
+                } else if (entry.action === 'synthèse globale'
+                    && entry.level === 'info'
+                    && entry.message?.startsWith('Synthèse enregistrée')) {
+                    summaryFailed.delete('global');
+                } else if (entry.level === 'error' && typeof entry.action === 'string'
+                    && entry.action.startsWith('synthèse ')) {
+                    const questionLabel = entry.action.slice('synthèse '.length).trim();
+                    const question = summaryState.questions.find(q => q.question === questionLabel);
+                    if (question) summaryFailed.add(question.id);
+                } else if (entry.level === 'info'
+                    && typeof entry.action === 'string'
+                    && entry.action.startsWith('synthèse ')
+                    && entry.message?.startsWith('Synthèse enregistrée')) {
+                    const questionLabel = entry.action.slice('synthèse '.length).trim();
+                    const question = summaryState.questions.find(q => q.question === questionLabel);
+                    if (question) summaryFailed.delete(question.id);
+                }
+            }
+            renderSummaries();
+        }
         list.replaceChildren();
         if (!data.logs.length) {
             const empty = document.createElement('div');
@@ -295,15 +502,30 @@ pdfButton.addEventListener('click', async () => {
 });
 
 async function generateOne(questionId, projectKey) {
-    const response = await fetch('/api/resume_correcteur', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({project_key: projectKey, question_id: questionId})
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Génération impossible.');
-    await loadSummaries();
-    if (summaryState.project_key !== projectKey) throw new Error('Le projet a changé ; relancez la génération.');
+    const statusKey = questionId;
+    summaryInProgress.add(statusKey);
+    summaryFailed.delete(statusKey);
+    renderSummaries();
+    try {
+        const response = await fetch('/api/resume_correcteur', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({project_key: projectKey, question_id: questionId})
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Génération impossible.');
+        editorDirty = false;
+        await loadSummaries();
+        if (summaryState.project_key !== projectKey) throw new Error('Le projet a changé ; relancez la génération.');
+        summaryInProgress.delete(statusKey);
+        summaryFailed.delete(statusKey);
+        renderSummaries();
+    } catch (error) {
+        summaryInProgress.delete(statusKey);
+        summaryFailed.add(statusKey);
+        renderSummaries();
+        throw error;
+    }
 }
 
 generateButton.addEventListener('click', async () => {

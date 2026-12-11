@@ -53,6 +53,21 @@
         font-size: 0.75rem;
     }
     .student-pdf-column { white-space: nowrap; }
+
+    .score-transform-card .range-label {
+        min-width: 8rem;
+    }
+
+    .score-transform-card input[type="range"] {
+        width: 100%;
+    }
+
+    .score-transform-card output {
+        min-width: 5.5rem;
+        text-align: center;
+        font-size: large;
+        font-weight: bold;
+    }
 </style>
 {% endblock %}
 
@@ -81,6 +96,83 @@
             </div>
         </div>
         <hr>
+    </div>
+</div>
+
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="card shadow-sm score-transform-card">
+            <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <h5 class="mb-0"><i class="bi bi-sliders"></i> Transformation affine des notes</h5>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-outline-primary btn-sm" data-bs-toggle="modal" data-bs-target="#score-range-modal">
+                        <i class="bi bi-bullseye"></i> Ajuster automatiquement pour un min et un max précisés (2/20 à 18/20 par défaut) ?
+                    </button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="reset-score-transform">
+                        <i class="bi bi-arrow-counterclockwise"></i> Réinitialiser
+                    </button>
+                </div>
+            </div>
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-lg-4">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label for="alpha-range" class="form-label mb-0 range-label">α (multiplicateur)</label>
+                            <output class="badge text-bg-light border" id="alpha-value" for="alpha-range">1.00</output>
+                        </div>
+                        <input type="range" class="form-range" id="alpha-range" min="0" max="4" step="0.01" value="1">
+                    </div>
+                    <div class="col-lg-4">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label for="beta-range" class="form-label mb-0 range-label">β (décalage)</label>
+                            <output class="badge text-bg-light border" id="beta-value" for="beta-range">0.00</output>
+                        </div>
+                        <input type="range" class="form-range" id="beta-range" min="-10" max="10" step="0.1" value="0">
+                    </div>
+                    <div class="col-lg-4">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label for="gamma-range" class="form-label mb-0 range-label">γ (puissance)</label>
+                            <output class="badge text-bg-light border" id="gamma-value" for="gamma-range">1.00</output>
+                        </div>
+                        <input type="range" class="form-range" id="gamma-range" min="0.01" max="2" step="0.01" value="1">
+                    </div>
+                </div>
+                <div class="small text-muted mt-2">
+                    Formule : note finale = clamp(α × note<sup>γ</sup> + β, 0, 20)
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="score-range-modal" tabindex="-1" aria-labelledby="score-range-modal-title" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="score-range-modal-title">Ajuster le minimum et le maximum</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-6">
+                        <label for="wanted-minimum" class="form-label">Minimum voulu / 20</label>
+                        <input type="number" class="form-control" id="wanted-minimum" min="0" max="20" step="0.1" value="2">
+                    </div>
+                    <div class="col-6">
+                        <label for="wanted-maximum" class="form-label">Maximum voulu / 20</label>
+                        <input type="number" class="form-control" id="wanted-maximum" min="0" max="20" step="0.1" value="18">
+                    </div>
+                </div>
+                <div class="alert alert-info small mt-3 mb-0">
+                    Cette opération fixe γ à 1 et calcule α et β pour atteindre ces deux extrêmes.
+                </div>
+                <div id="score-range-error" class="text-danger small mt-2" role="alert"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Annuler</button>
+                <button type="button" class="btn btn-primary" id="apply-score-range">Appliquer</button>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -347,12 +439,118 @@
 <script>
 document.addEventListener('DOMContentLoaded', loadBilan);
 document.addEventListener('DOMContentLoaded', () => makeTableSortable('notes-table-el'));
+document.addEventListener('DOMContentLoaded', setupScoreTransformControls);
 
 // Ignore the warnings on the next line about using a template variable in JavaScript (it will be safely converted to JSON)
 const projectName = {{ current_project_name|tojson }};
 let studentChart = null;
 let bilanStats = null;
 const bilanCharts = {};
+const scoreTransform = { alpha: 1, beta: 0, gamma: 1 };
+let scoreTransformTimer = null;
+
+function clampScore(score) {
+    return Math.max(0, Math.min(20, score));
+}
+
+function transformScore(score) {
+    const value = Number(score);
+    if (!Number.isFinite(value) || value < 0) return Number.isFinite(value) ? clampScore(scoreTransform.beta) : NaN;
+    return clampScore(scoreTransform.alpha * (value ** scoreTransform.gamma) + scoreTransform.beta);
+}
+
+function setupScoreTransformControls() {
+    const controls = [
+        ['alpha-range', 'alpha-value', 'alpha', 2],
+        ['beta-range', 'beta-value', 'beta', 2],
+        ['gamma-range', 'gamma-value', 'gamma', 2]
+    ];
+    controls.forEach(([rangeId, outputId, key, digits]) => {
+        const range = document.getElementById(rangeId);
+        const output = document.getElementById(outputId);
+        range.addEventListener('input', () => {
+            scoreTransform[key] = Number(range.value);
+            output.value = Number(range.value).toFixed(digits);
+            output.textContent = Number(range.value).toFixed(digits);
+            scheduleTransformedRefresh();
+        });
+    });
+
+    document.getElementById('reset-score-transform').addEventListener('click', () => {
+        setScoreTransform(1, 0, 1);
+    });
+
+    document.getElementById('apply-score-range').addEventListener('click', applyWantedScoreRange);
+}
+
+function setScoreTransform(alpha, beta, gamma) {
+    scoreTransform.alpha = Math.max(0, Math.min(4, Number(alpha)));
+    scoreTransform.beta = Math.max(-10, Math.min(10, Number(beta)));
+    scoreTransform.gamma = Math.max(0.01, Math.min(2, Number(gamma)));
+
+    document.getElementById('alpha-range').value = scoreTransform.alpha;
+    document.getElementById('beta-range').value = scoreTransform.beta;
+    document.getElementById('gamma-range').value = scoreTransform.gamma;
+    document.getElementById('alpha-value').value = scoreTransform.alpha.toFixed(2);
+    document.getElementById('alpha-value').textContent = scoreTransform.alpha.toFixed(2);
+    document.getElementById('beta-value').value = scoreTransform.beta.toFixed(2);
+    document.getElementById('beta-value').textContent = scoreTransform.beta.toFixed(2);
+    document.getElementById('gamma-value').value = scoreTransform.gamma.toFixed(2);
+    document.getElementById('gamma-value').textContent = scoreTransform.gamma.toFixed(2);
+    scheduleTransformedRefresh();
+}
+
+function scheduleTransformedRefresh() {
+    if (!bilanStats) return;
+    window.clearTimeout(scoreTransformTimer);
+    scoreTransformTimer = window.setTimeout(refreshTransformedBilan, 300);
+}
+
+function applyWantedScoreRange() {
+    const minimumInput = document.getElementById('wanted-minimum');
+    const maximumInput = document.getElementById('wanted-maximum');
+    const errorElement = document.getElementById('score-range-error');
+    const wantedMinimum = Number(minimumInput.value);
+    const wantedMaximum = Number(maximumInput.value);
+
+    errorElement.textContent = '';
+    if (!Number.isFinite(wantedMinimum) || !Number.isFinite(wantedMaximum)
+        || wantedMinimum < 0 || wantedMaximum > 20 || wantedMaximum <= wantedMinimum) {
+        errorElement.textContent = 'Le minimum doit être inférieur au maximum, tous deux entre 0 et 20.';
+        return;
+    }
+
+    const rawScores = (bilanStats?.notes || [])
+        .map(note => {
+            const total = Number(note.total);
+            return bilanStats.max_points > 0 && Number.isFinite(total)
+                ? total / bilanStats.max_points * 20
+                : NaN;
+        })
+        .filter(score => Number.isFinite(score));
+    if (rawScores.length === 0) {
+        errorElement.textContent = 'Aucune note disponible pour effectuer cet ajustement.';
+        return;
+    }
+
+    const rawMinimum = Math.min(...rawScores);
+    const rawMaximum = Math.max(...rawScores);
+    if (rawMaximum <= rawMinimum) {
+        errorElement.textContent = 'Les notes actuelles sont toutes identiques : ajustement linéaire impossible.';
+        return;
+    }
+
+    const alpha = (wantedMaximum - wantedMinimum) / (rawMaximum - rawMinimum);
+    const beta = wantedMinimum - alpha * rawMinimum;
+    if (alpha < 0 || alpha > 4 || beta < -10 || beta > 10) {
+        errorElement.textContent =
+            `Cet ajustement nécessite α=${alpha.toFixed(2)} et β=${beta.toFixed(2)}, hors des plages disponibles.`;
+        return;
+    }
+    setScoreTransform(alpha, beta, 1);
+
+    bootstrap.Modal.getInstance(document.getElementById('score-range-modal'))?.hide();
+}
 
 function graphTitle(context, filename) {
     // return `${context} | graphiques_notes/${filename} | ${projectName}`;
@@ -382,37 +580,7 @@ async function loadBilan() {
         renderBilanCharts(data);
         await loadStudentChartSelector();
         await loadStudentChart();
-
-        // Tableau des notes
-        let rows = '';
-        data.notes.forEach(n => {
-            const pct = data.max_points > 0 ? Math.round(n.total / data.max_points * 100) : 0;
-            const barColor = pct >= 50 ? 'bg-success' : (pct >= 25 ? 'bg-warning' : 'bg-danger');
-            const isFull = n.nb_corr >= data.nb_questions;
-            const statusBadge = isFull
-                ? '<span class="badge bg-success">Complète</span>'
-                : '<span class="badge bg-warning text-dark">' + n.nb_corr + '/' + data.nb_questions + '</span>';
-
-            rows += '<tr>';
-            rows += '<td data-value="' + n.copie_id + '"><strong>Copie ' + n.copie_id + '</strong></td>';
-            const studentName = [n.nom, n.prenom].filter(Boolean).join(' ');
-            rows += '<td data-value="' + (studentName || '').toLowerCase() + '">' + (studentName || '-') + '</td>';
-            rows += '<td data-value="' + (n.td || '').toLowerCase() + '">' + (n.td || '-') + '</td>';
-            const scoreOutOfTwenty = data.max_points > 0
-                ? Number(n.total || 0) / data.max_points * 20
-                : 0;
-            rows += '<td data-value="' + n.total + '">' + n.total + '</td>';
-            rows += '<td data-value="' + pct + '"><div class="progress" style="height:6px;"><div class="progress-bar ' + barColor + '" style="width:' + pct + '%"></div></div></td>';
-            rows += '<td data-value="' + scoreOutOfTwenty + '">' + scoreOutOfTwenty.toFixed(2) + '</td>';
-            rows += '<td data-value="' + n.nb_corr + '"><small>' + n.nb_corr + '/' + data.nb_questions + '</small></td>';
-            rows += '<td data-value="' + (isFull ? 1 : 0) + '">' + statusBadge + '</td>';
-            const copyId = Number(n.copie_id);
-            rows += '<td class="student-pdf-column">' + (Number.isInteger(copyId) && copyId > 0
-                ? `<a class="btn btn-sm btn-outline-danger" href="/api/copies/${copyId}/pdf?refresh=1" download="Copie_${String(copyId).padStart(2, '0')}.pdf" title="Télécharger le PDF annoté de la copie ${copyId}"><i class="bi bi-download" aria-hidden="true"></i> PDF élève</a>`
-                : '-') + '</td>';
-            rows += '</tr>';
-        });
-        document.getElementById('notes-table').innerHTML = rows;
+        renderNotesTable(data);
 
         // Copies problématiques
         if (data.problematic.length > 0) {
@@ -433,6 +601,50 @@ async function loadBilan() {
         document.getElementById('stats-cards').innerHTML =
             '<div class="col-12"><div class="alert alert-danger">Erreur de chargement</div></div>';
     }
+}
+
+function renderNotesTable(data) {
+    let rows = '';
+    data.notes.forEach(n => {
+        const rawScore = data.max_points > 0
+            ? Number(n.total || 0) / data.max_points * 20
+            : 0;
+        const scoreOutOfTwenty = transformScore(rawScore);
+        const pct = Number.isFinite(scoreOutOfTwenty)
+            ? Math.round(scoreOutOfTwenty / 20 * 100)
+            : 0;
+        const barColor = pct >= 50 ? 'bg-success' : (pct >= 25 ? 'bg-warning' : 'bg-danger');
+        const isFull = n.nb_corr >= data.nb_questions;
+        const statusBadge = isFull
+            ? '<span class="badge bg-success">Complète</span>'
+            : '<span class="badge bg-warning text-dark">' + n.nb_corr + '/' + data.nb_questions + '</span>';
+
+        rows += '<tr>';
+        rows += '<td data-value="' + n.copie_id + '"><strong>Copie ' + n.copie_id + '</strong></td>';
+        const studentName = [n.nom, n.prenom].filter(Boolean).join(' ');
+        rows += '<td data-value="' + (studentName || '').toLowerCase() + '">' + (studentName || '-') + '</td>';
+        rows += '<td data-value="' + (n.td || '').toLowerCase() + '">' + (n.td || '-') + '</td>';
+        rows += '<td data-value="' + n.total + '">' + n.total + '</td>';
+        rows += '<td data-value="' + pct + '"><div class="progress" style="height:6px;"><div class="progress-bar ' + barColor + '" style="width:' + pct + '%"></div></div></td>';
+        rows += '<td data-value="' + scoreOutOfTwenty + '">' + (Number.isFinite(scoreOutOfTwenty) ? scoreOutOfTwenty.toFixed(2) : '-') + '</td>';
+        rows += '<td data-value="' + n.nb_corr + '"><small>' + n.nb_corr + '/' + data.nb_questions + '</small></td>';
+        rows += '<td data-value="' + (isFull ? 1 : 0) + '">' + statusBadge + '</td>';
+        const copyId = Number(n.copie_id);
+        rows += '<td class="student-pdf-column">' + (Number.isInteger(copyId) && copyId > 0
+            ? `<a class="btn btn-sm btn-outline-danger" href="/api/copies/${copyId}/pdf?refresh=1" download="Copie_${String(copyId).padStart(2, '0')}.pdf" title="Télécharger le PDF annoté de la copie ${copyId}"><i class="bi bi-download" aria-hidden="true"></i> PDF élève</a>`
+            : '-') + '</td>';
+        rows += '</tr>';
+    });
+    document.getElementById('notes-table').innerHTML = rows;
+}
+
+function refreshTransformedBilan() {
+    if (!bilanStats) return;
+    updateClassStatistics(bilanStats.notes, bilanStats.max_points);
+    renderTdGroupsTable(bilanStats.notes, bilanStats.max_points);
+    renderNotesTable(bilanStats);
+    renderBilanCharts(bilanStats);
+    loadStudentChart();
 }
 
 function makeTableSortable(tableId) {
@@ -485,7 +697,7 @@ function replaceChart(name, canvasId, config) {
 }
 
 function renderScoreDistribution(notes, maximumPoints) {
-    const scores = notes.map(note => Number(note.total) / maximumPoints * 20)
+    const scores = notes.map(note => transformScore(Number(note.total) / maximumPoints * 20))
         .filter(score => Number.isFinite(score));
     const labels = Array.from({ length: 21 }, (_, index) => `${index}`);
     const counts = labels.map((_, index) => scores.filter(score =>
@@ -510,7 +722,12 @@ function renderScoreDistribution(notes, maximumPoints) {
 function renderQuestionDifficulty(averages) {
     const sorted = averages.map(row => ({
         question: row.question,
-        rate: row.points > 0 ? Number(row.moyenne) / Number(row.points) * 100 : 0
+        rate: (() => {
+            if (row.points <= 0) return 0;
+            const rawScore20 = Number(row.moyenne) / Number(row.points) * 20;
+            const transformedScore20 = transformScore(rawScore20);
+            return Number.isFinite(transformedScore20) ? transformedScore20 / 20 * 100 : 0;
+        })()
     })).sort((a, b) => a.rate - b.rate);
     replaceChart('difficulty', 'question-difficulty-chart', {
         type: 'bar',
@@ -534,10 +751,21 @@ function renderClassProfile(averages) {
     replaceChart('profile', 'class-profile-chart', {
         type: 'line',
         data: { labels: averages.map(row => row.question), datasets: [
-            { label: 'Barème', data: averages.map(row => row.points), borderColor: '#1769aa', backgroundColor: '#1769aa', tension: 0.25 },
-            { label: 'Moyenne de la classe', data: averages.map(row => row.moyenne || 0), borderColor: '#1f6f4a', backgroundColor: '#1f6f4a', tension: 0.25 }
+            { label: 'Barème / 20', data: averages.map(row => 20), borderColor: '#1769aa', backgroundColor: '#1769aa', tension: 0.25 },
+            {
+                label: 'Moyenne de la classe',
+                data: averages.map(row => {
+                    const rawScore20 = row.points > 0
+                        ? Number(row.moyenne || 0) / Number(row.points) * 20
+                        : 0;
+                    return transformScore(rawScore20);
+                }),
+                borderColor: '#1f6f4a',
+                backgroundColor: '#1f6f4a',
+                tension: 0.25
+            }
         ] },
-        options: { maintainAspectRatio: false, scales: { y: { beginAtZero: true, title: { display: true, text: 'Points' } } }, plugins: {
+        options: { maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 20, title: { display: true, text: 'Note / 20' } } }, plugins: {
             title: {
                 display: true,
                 text: graphTitle('Profil moyen de la classe', 'profil-moyen-de-la-classe.png'),
@@ -549,7 +777,14 @@ function renderClassProfile(averages) {
 
 function renderQuestionViolins(distributions) {
     const traces = distributions.filter(row => row.notes.length).map(row => ({
-        type: 'violin', name: row.question, y: row.notes, box: { visible: true }, meanline: { visible: true },
+        type: 'violin',
+        name: row.question,
+        y: row.notes.map(note => {
+            const rawScore20 = row.points > 0 ? Number(note) / Number(row.points) * 20 : 0;
+            return transformScore(rawScore20);
+        }),
+        box: { visible: true },
+        meanline: { visible: true },
         points: 'all', jitter: 0.25, marker: { size: 4 }, line: { color: '#355c7d' }
     }));
     Plotly.newPlot('question-violin-chart', traces, {
@@ -560,7 +795,7 @@ function renderQuestionViolins(distributions) {
             y: 0.97,
             font: { size: 16, family: 'Arial, sans-serif', weight: 'bold' }
         },
-        yaxis: { title: 'Points obtenus' },
+        yaxis: { title: 'Note / 20', range: [0, 20] },
         showlegend: false,
         paper_bgcolor: '#ffffff', plot_bgcolor: '#ffffff'
     }, { responsive: true, displayModeBar: false });
@@ -714,8 +949,10 @@ async function loadStudentChart() {
             const averages = bilanStats.question_averages || [];
             renderStudentChart(
                 averages.map(row => row.question),
-                averages.map(row => Number(row.points) || 0),
-                averages.map(row => Number(row.moyenne) || 0),
+                averages.map(() => 20),
+                averages.map(row => row.points > 0
+                    ? Number(row.moyenne || 0) / Number(row.points) * 20
+                    : 0),
                 'Moyenne de la classe'
             );
             return;
@@ -739,7 +976,14 @@ async function loadStudentChart() {
             return Number.isFinite(score) ? score : 0;
         });
 
-        renderStudentChart(labels, maximums, scores, 'Points obtenus');
+        renderStudentChart(
+            labels,
+            maximums.map(() => 20),
+            scores.map((score, index) => maximums[index] > 0
+                ? score / maximums[index] * 20
+                : 0),
+            'Note / 20'
+        );
     } catch (error) {
         console.error('Erreur chargement graphique étudiant', error);
         chartWrapper.classList.add('d-none');
@@ -754,6 +998,8 @@ function renderStudentChart(labels, maximums, scores, scoreLabel) {
     emptyState.classList.add('d-none');
     chartWrapper.classList.remove('d-none');
     if (studentChart) studentChart.destroy();
+
+    const transformedScores = scores.map(score => transformScore(score));
 
     const chartContext = scoreLabel === 'Moyenne de la classe'
         ? 'Résultats détaillés - moyenne de la classe'
@@ -770,7 +1016,7 @@ function renderStudentChart(labels, maximums, scores, scoreLabel) {
                     },
                     {
                         label: scoreLabel,
-                        data: scores,
+                        data: transformedScores,
                         backgroundColor: '#72be8F'
                     }
                 ]
@@ -781,7 +1027,8 @@ function renderStudentChart(labels, maximums, scores, scoreLabel) {
                 scales: {
                     y: {
                         beginAtZero: true,
-                        title: { display: true, text: 'Points' }
+                        max: 20,
+                        title: { display: true, text: 'Note / 20' }
                     },
                     x: {
                         ticks: { maxRotation: 90, minRotation: 45 }
@@ -819,7 +1066,8 @@ function updateClassStatistics(notes, maximumPoints) {
     const scores = notes
         .map(note => {
             const total = Number(note.total);
-            return maximumPoints > 0 ? total / maximumPoints * 20 : NaN;
+            const rawScore = maximumPoints > 0 ? total / maximumPoints * 20 : NaN;
+            return transformScore(rawScore);
         })
         .filter(score => Number.isFinite(score));
 
@@ -859,7 +1107,8 @@ function renderTdGroupsTable(notes, maximumPoints) {
     notes.forEach(note => {
         const groupName = note.td || 'Sans groupe';
         const total = Number(note.total);
-        const score = maximumPoints > 0 && Number.isFinite(total) ? total / maximumPoints * 20 : NaN;
+        const rawScore = maximumPoints > 0 && Number.isFinite(total) ? total / maximumPoints * 20 : NaN;
+        const score = transformScore(rawScore);
         if (!Number.isFinite(score)) return;
         if (!groups.has(groupName)) groups.set(groupName, []);
         groups.get(groupName).push(score);

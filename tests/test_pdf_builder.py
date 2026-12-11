@@ -53,10 +53,10 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
     image_dir.mkdir()
     Image.new("RGB", (160, 80), "white").save(image_dir / "q1.png")
     db.execute(
-        """INSERT INTO corrections
+        r"""INSERT INTO corrections
            (copie_id, bareme_id, reponse_etudiant, note_llm, commentaire_llm,
             validee_par_prof, note_prof, commentaire_prof, crop_image_path, bounding_boxes)
-           VALUES (1, 1, 'x', 0, 'IA', 1, 1.5, 'Bonne idée : "eg" ; chemin C:\\tmp',
+           VALUES (1, 1, 'x', 0, 'IA', 1, 1.5, 'Attention : si $n = 0$, alors $p + 1$ et $p \geq 0$.',
                    'cropped_questions/q1.png', ?)""",
         (json.dumps([{"bbox_2d": [100, 100, 500, 500], "label": "Bonne idée"}]),),
     )
@@ -94,7 +94,7 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
     assert "Démontrer" in captured["questions"][0]["corrige"]
     assert "Choisir" not in captured["questions"][0]["corrige"]
     assert "int x = 1;" not in captured["questions"][0]["corrige"]
-    assert captured["questions"][0]["appreciation"] == 'Bonne idée : "eg" ; chemin C:\\tmp'
+    assert captured["questions"][0]["appreciation"] == "Attention : si $n = 0$, alors $p + 1$ et $p >= 0$."
     assert captured["questions"][0]["crop_image_path"] == "question-1.png"
     assert captured["questions"][1]["crop_image_path"] == ""
     with pymupdf.open(result) as document:
@@ -103,8 +103,10 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
         assert "Éloi" in text and "Anaïs" in text
         assert "Nom:" in text
         assert r"\underline" not in text
-        assert "Bonne idée" in text
-        assert "“eg”" in text and "C:\\tmp" in text
+        assert "Attention" in text
+        assert "n = 0" in text
+        assert "p + 1" in text
+        assert "p >= 0" in text
         assert text.index("Thème test") < text.index("Q1") < text.index("Énoncé")
         assert text.count("Choisir") == 1
         assert text.count("une option") == 1

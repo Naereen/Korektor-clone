@@ -55,6 +55,17 @@ class TestBilanPage:
         assert "margin: { t: 70, r: 10, b: 70, l: 45 }" in content
         assert "y: 0.97" in content
 
+    def test_score_transformation_controls_are_available(self, client):
+        """The dashboard exposes affine/power sliders and the range fitting modal."""
+        content = client.get("/bilan").data.decode("utf-8")
+
+        assert 'id="alpha-range"' in content
+        assert 'id="beta-range"' in content
+        assert 'id="gamma-range"' in content
+        assert 'id="score-range-modal"' in content
+        assert "function transformScore(score)" in content
+        assert "function refreshTransformedBilan()" in content
+
 
 class TestBilanApi:
     def test_stats_returns_data(self, client):

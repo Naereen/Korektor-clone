@@ -2970,6 +2970,26 @@ def api_resume_correcteur():
 
         inputs = item["inputs"]
         source_hash = corrector_summary.fingerprint(inputs)
+        if "content" in data:
+            content = data.get("content")
+            if not isinstance(content, str) or not content.strip():
+                _summary_log("warning", action, "Contenu Markdown vide refusé", project_dir=project_dir)
+                return jsonify({"error": "La synthèse ne peut pas être vide."}), 400
+            if config.project_dir != project_dir:
+                _summary_log("warning", action, "Projet changé pendant l’enregistrement", project_dir=project_dir)
+                return jsonify({"error": "Le projet a changé pendant l’enregistrement ; rechargez la page."}), 409
+            with closing(get_db(project_dir)) as db:
+                db.execute(
+                    """INSERT INTO resumes_correcteur (cle, empreinte, contenu, date_generation)
+                       VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                       ON CONFLICT(cle) DO UPDATE SET empreinte = excluded.empreinte,
+                       contenu = excluded.contenu, date_generation = CURRENT_TIMESTAMP""",
+                    (key, source_hash, content.strip()),
+                )
+                db.commit()
+            _summary_log("info", action, "Synthèse modifiée en Markdown et enregistrée", project_dir=project_dir)
+            return jsonify({"success": True, "content": content.strip()})
+
         _summary_log("info", action, "Requête envoyée au fournisseur LLM", project_dir=project_dir)
         try:
             feedback = ask_llm(
