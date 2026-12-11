@@ -486,6 +486,8 @@ def test_summary_page_renders_safe_markdown_and_plural_labels(summary_project):
     assert 'id="saveSummaryMarkdown"' in html
     assert 'class="btn btn-sm btn-outline-secondary active" id="summaryPreviewTab"' in html
     assert 'class="summary-editor-pane d-none" id="summaryMarkdownPane"' in html
+    assert 'class="summary-editor-pane" id="summaryPreviewPane"' in html
+    assert "setSummaryEditorView('preview')" in html
     assert ".summary-detail { max-height: 65vh; overflow-y: auto; }" in html
     assert "note(s)" not in html and "commentaire(s)" not in html
 

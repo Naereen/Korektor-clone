@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<link rel="stylesheet" href="/cdn/codemirror/codemirror.min.css">
 <style>
     .rapports-container {
         display: flex;
@@ -106,8 +106,8 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/markdown/markdown.min.js"></script>
+<script src="/cdn/codemirror/codemirror.min.js"></script>
+<script src="/cdn/codemirror/mode/markdown.min.js"></script>
 <script>
     let currentCopyId = null;
 

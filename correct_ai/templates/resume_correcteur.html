@@ -78,12 +78,12 @@
     <div id="summaryStatus" class="summary-status" role="status" aria-live="polite"></div>
     <div class="summary-workspace">
         <aside class="summary-sidebar" aria-label="Questions du barème">
-            <h3 class="h3 p-3 mb-0">Liste des questions</h3>
+            <h2 class="h3 p-3 mb-0">Liste des questions</h2>
             <div id="summaryList" class="summary-list"></div>
         </aside>
         <div class="summary-detail">
             <div class="summary-detail-header">
-                <h2 id="questionTitle" class="h5 mb-0">Appréciation globale de la classe</h2>
+                <h2 id="questionTitle" class="h3 mb-0">Appréciation globale de la classe</h2>
                 <button type="button" class="btn btn-sm btn-outline-success" id="regenerateOne" disabled>
                     <i class="bi bi-arrow-clockwise"></i> Régénérer
                 </button>
@@ -109,7 +109,7 @@
             <div class="summary-editor-pane d-none" id="summaryMarkdownPane">
                 <textarea class="form-control" id="summaryMarkdownEditor" spellcheck="true" placeholder="Sélectionnez une synthèse disponible."></textarea>
             </div>
-            <div class="summary-editor-pane d-none" id="summaryPreviewPane">
+            <div class="summary-editor-pane" id="summaryPreviewPane">
                 <div id="questionSummary" class="summary-markdown"></div>
             </div>
         </div>
@@ -134,15 +134,15 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.7/dist/purify.min.js"></script>
+<script src="/cdn/marked.min.js"></script>
+<script src="/cdn/purify.min.js"></script>
 <script>
 window.MathJax = {
     tex: { inlineMath: [['$', '$'], ['\\(', '\\)']] },
     svg: { fontCache: 'global' }
 };
 </script>
-<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-svg.js"></script>
+<script id="MathJax-script" async src="/cdn/mathjax/tex-mml-svg.js"></script>
 <script>
 let summaryState = null;
 let selectedQuestion = null;
@@ -282,7 +282,7 @@ function renderSummaries() {
         const stats = document.createElement('span');
         stats.className = 'summary-item-stats';
         const scores = question.statistiques;
-        stats.textContent = `Min ${formatScore(scores.minimum)} · Moy ${formatScore(scores.moyenne)} · Max ${formatScore(scores.maximum)} / ${formatScore(question.points)} (${scores.nombre_notes} notes)`;
+        stats.textContent = `Min ${formatScore(scores.minimum)} · Moy ${formatScore(scores.moyenne)} / ${formatScore(question.points)} · Max ${formatScore(scores.maximum)} (${scores.nombre_notes} notes)`;
         const meta = document.createElement('span');
         meta.className = 'summary-item-meta';
         meta.textContent = summaryInProgress.has(question.id)
@@ -555,6 +555,7 @@ generateButton.addEventListener('click', async () => {
     }
 });
 
+setSummaryEditorView('preview');
 refreshSummaryLogs();
 setInterval(refreshSummaryLogs, 5000);
 loadSummaries().catch(async error => {

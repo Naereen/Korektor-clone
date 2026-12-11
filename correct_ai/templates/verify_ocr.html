@@ -1,7 +1,7 @@
 {% extends "layout.html" %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<link rel="stylesheet" href="/cdn/codemirror/codemirror.min.css" data-source-name="codemirror/5.65.16/codemirror.min.css">
 <style>
     .main-container-ocr {
         height: calc(100vh - 80px);
@@ -118,18 +118,18 @@
     }
     .latex-errors.has-errors { display: block; }
 </style>
-<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/styles/github-dark.min.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/languages/ocaml.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/languages/latex.min.js"></script>
+<script src="/cdn/marked.min.js"></script>
+<link rel="stylesheet" href="/cdn/highlight/styles/github-dark.min.css" data-source-name="highlight.js/11.11.1/styles/github-dark.min.css">
+<script src="/cdn/highlight/highlight.min.js" data-source-name="highlight.js/11.11.1/highlight.min.js"></script>
+<script src="/cdn/highlight/languages/ocaml.min.js" data-source-name="highlight.js/11.11.1/languages/ocaml.min.js"></script>
+<script src="/cdn/highlight/languages/latex.min.js" data-source-name="highlight.js/11.11.1/languages/latex.min.js"></script>
 <script>
     MathJax = {
         tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$'], ['\\[', '\\]']], processEscapes: true },
         options: { ignoreHtmlClass: 'no-mathjax' }
     };
 </script>
-<script id="MathJax-script" async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+<script id="MathJax-script" async src="/cdn/mathjax/tex-mml-svg.js"></script>
 {% endblock %}
 
 {% block content %}
@@ -202,8 +202,8 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/markdown/markdown.min.js"></script>
+<script src="/cdn/codemirror/codemirror.min.js" data-source-name="codemirror/5.65.16/codemirror.min.js"></script>
+<script src="/cdn/codemirror/mode/markdown.min.js"></script>
 <script>
 let currentCopy = null;
 let currentPage = null;

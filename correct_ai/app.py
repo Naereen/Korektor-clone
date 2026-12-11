@@ -40,7 +40,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import pymupdf
-from flask import Flask, jsonify, redirect, render_template, request, send_file, url_for
+from flask import Flask, jsonify, redirect, render_template, request, send_file, send_from_directory, url_for
 from pypdf import PdfReader, PdfWriter
 
 # Import local modules when the file is launched directly.
@@ -202,6 +202,12 @@ for handler in app.logger.handlers:
     )
 with closing(get_db(config.project_dir)) as startup_db:
     database.init_db(startup_db)
+
+
+@app.route("/cdn/<path:filename>")
+def serve_cdn(filename):
+    """Serve vendored frontend dependencies without third-party requests."""
+    return send_from_directory(APP_ROOT + "/correct_ai/cdn", filename)
 
 
 def get_repository_context():
