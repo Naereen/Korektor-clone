@@ -55,6 +55,14 @@ class TestBilanPage:
         assert "margin: { t: 70, r: 10, b: 70, l: 45 }" in content
         assert "y: 0.97" in content
 
+    def test_question_charts_keep_each_rubric_scale(self, client):
+        """The profile, violin and detailed charts must use the original question points."""
+        content = client.get("/bilan").data.decode("utf-8")
+
+        assert "label: 'Barème'" in content
+        assert "text: 'Points'" in content
+        assert "Barème / 20" not in content
+
     def test_score_transformation_controls_are_available(self, client):
         """The dashboard exposes affine/power sliders and the range fitting modal."""
         content = client.get("/bilan").data.decode("utf-8")

@@ -923,8 +923,10 @@ function renderQuestionViolins(distributions) {
         type: 'violin',
         name: row.question,
         y: row.notes.map(note => {
-            const rawScore20 = row.points > 0 ? Number(note) / Number(row.points) * 20 : 0;
-            return transformScore(rawScore20);
+            const maximum = Number(row.points) || 0;
+            if (maximum <= 0) return 0;
+            const rawScore20 = Number(note) / maximum * 20;
+            return transformScore(rawScore20) / 20 * maximum;
         }),
         box: { visible: true },
         meanline: { visible: true },
@@ -938,7 +940,7 @@ function renderQuestionViolins(distributions) {
             y: 0.97,
             font: { size: 16, family: 'Arial, sans-serif', weight: 'bold' }
         },
-        yaxis: { title: 'Note / 20', range: [0, 20] },
+        yaxis: { title: 'Points' },
         showlegend: false,
         paper_bgcolor: '#ffffff', plot_bgcolor: '#ffffff'
     }, { responsive: true, displayModeBar: false });
@@ -1092,10 +1094,8 @@ async function loadStudentChart() {
             const averages = bilanStats.question_averages || [];
             renderStudentChart(
                 averages.map(row => row.question),
-                averages.map(() => 20),
-                averages.map(row => row.points > 0
-                    ? Number(row.moyenne || 0) / Number(row.points) * 20
-                    : 0),
+                averages.map(row => Number(row.points) || 0),
+                averages.map(row => Number(row.moyenne || 0)),
                 'Moyenne de la classe'
             );
             return;
@@ -1121,11 +1121,9 @@ async function loadStudentChart() {
 
         renderStudentChart(
             labels,
-            maximums.map(() => 20),
-            scores.map((score, index) => maximums[index] > 0
-                ? score / maximums[index] * 20
-                : 0),
-            'Note / 20'
+            maximums,
+            scores,
+            'Points obtenus'
         );
     } catch (error) {
         console.error('Erreur chargement graphique étudiant', error);
@@ -1142,7 +1140,12 @@ function renderStudentChart(labels, maximums, scores, scoreLabel) {
     chartWrapper.classList.remove('d-none');
     if (studentChart) studentChart.destroy();
 
-    const transformedScores = scores.map(score => transformScore(score));
+    const transformedScores = scores.map((score, index) => {
+        const maximum = Number(maximums[index]) || 0;
+        if (maximum <= 0) return 0;
+        const rawScore20 = Number(score) / maximum * 20;
+        return transformScore(rawScore20) / 20 * maximum;
+    });
 
     const chartContext = scoreLabel === 'Moyenne de la classe'
         ? 'Résultats détaillés - moyenne de la classe'
@@ -1170,8 +1173,7 @@ function renderStudentChart(labels, maximums, scores, scoreLabel) {
                 scales: {
                     y: {
                         beginAtZero: true,
-                        max: 20,
-                        title: { display: true, text: 'Note / 20' }
+                        title: { display: true, text: 'Points' }
                     },
                     x: {
                         ticks: { maxRotation: 90, minRotation: 45 }
