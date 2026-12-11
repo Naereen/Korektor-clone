@@ -62,6 +62,10 @@
         width: 100%;
     }
 
+    .score-transform-chart-container {
+        height: 300px;
+    }
+
     .score-transform-card output {
         min-width: 5.5rem;
         text-align: center;
@@ -79,17 +83,17 @@
             <div class="text-end">
                 <button type="button" id="generate-all-pdfs-button" class="btn btn-outline-danger"
                     onclick="generateAllStudentPdfs()">
-                    <i class="bi bi-file-earmark-pdf"></i> Générer tous les PDF Élèves (Typst)
+                    <i class="bi bi-file-earmark-pdf"></i> Générer tous les PDF Élèves (long)
                 </button>
                 <button type="button" id="export-all-charts-button" class="btn btn-primary"
                     onclick="exportAllCharts()">
                     <i class="bi bi-folder-symlink"></i> Exporter tous les graphiques en PNG
                 </button>
-                <a class="btn btn-success" href="/api/bilan/export-csv" download="notes-etudiants.csv">
+                <a class="btn btn-success" id="export-bilan-csv" href="/api/bilan/export-csv" download="notes-etudiants.csv">
                     <i class="bi bi-filetype-csv"></i> Télécharger les notes CSV
                 </a>
-                <a class="btn btn-dark" href="/rapports">
-                    Rapports <i class="bi bi-arrow-right"></i>
+                <a class="btn btn-dark" href="/resume_correcteur">
+                    Résumé correcteur <i class="bi bi-arrow-right"></i>
                 </a>
                 <div id="export-all-charts-status" class="small text-muted mt-1"></div>
                 <div id="generate-all-pdfs-status" class="small text-muted mt-1" role="status" aria-live="polite"></div>
@@ -142,6 +146,14 @@
                 </div>
                 <div class="small text-muted mt-2">
                     Formule : note finale = clamp(α × note<sup>γ</sup> + β, 0, 20)
+                </div>
+                <hr class="my-3">
+                <div class="d-flex align-items-center justify-content-between mb-2">
+                    <h6 class="mb-0"><i class="bi bi-scatter-chart"></i> Notes brutes et transformées</h6>
+                    <span class="small text-muted" id="score-scatter-stats"></span>
+                </div>
+                <div class="score-transform-chart-container">
+                    <canvas id="score-transform-chart"></canvas>
                 </div>
             </div>
         </div>
@@ -478,6 +490,7 @@ document.addEventListener('DOMContentLoaded', setupScoreTransformControls);
 // Ignore the warnings on the next line about using a template variable in JavaScript (it will be safely converted to JSON)
 const projectName = {{ current_project_name|tojson }};
 let studentChart = null;
+let scoreScatterChart = null;
 let bilanStats = null;
 const bilanCharts = {};
 const scoreTransform = { alpha: 1, beta: 0, gamma: 1 };
@@ -490,6 +503,17 @@ function persistScoreTransform() {
     } catch (error) {
         console.warn('Impossible de sauvegarder la transformation des notes.', error);
     }
+    updateCsvExportLink();
+}
+
+function updateCsvExportLink() {
+    const link = document.getElementById('export-bilan-csv');
+    if (!link) return;
+    const url = new URL(link.getAttribute('href').split('?')[0], window.location.origin);
+    url.searchParams.set('alpha', String(scoreTransform.alpha));
+    url.searchParams.set('beta', String(scoreTransform.beta));
+    url.searchParams.set('gamma', String(scoreTransform.gamma));
+    link.setAttribute('href', url.pathname + url.search);
 }
 
 function loadPersistedScoreTransform() {
@@ -521,6 +545,7 @@ function transformScore(score) {
 
 function setupScoreTransformControls() {
     loadPersistedScoreTransform();
+    updateCsvExportLink();
     const controls = [
         ['alpha-range', 'alpha-value', 'alpha', 2],
         ['beta-range', 'beta-value', 'beta', 2],
@@ -724,6 +749,7 @@ async function loadBilan() {
         await loadStudentChartSelector();
         await loadStudentChart();
         renderNotesTable(data);
+        renderScoreScatter(data.notes, data.max_points);
 
         // Copies problématiques
         if (data.problematic.length > 0) {
@@ -781,11 +807,120 @@ function renderNotesTable(data) {
     document.getElementById('notes-table').innerHTML = rows;
 }
 
+function renderScoreScatter(notes, maximumPoints) {
+    const transformedScores = (notes || [])
+        .map(note => {
+            const total = Number(note.total);
+            const raw = maximumPoints > 0 && Number.isFinite(total)
+                ? total / maximumPoints * 20
+                : NaN;
+            return Number.isFinite(raw) ? transformScore(raw) : null;
+        })
+        .filter(score => Number.isFinite(score))
+        .sort((a, b) => b - a);
+
+    let previousScore = null;
+    let previousRank = null;
+    const pairs = transformedScores.map((score, index) => {
+        const tie = previousScore !== null && Math.abs(score - previousScore) < 1e-9;
+        const rank = tie ? previousRank : index + 1;
+        previousScore = score;
+        previousRank = rank;
+        return { x: rank, y: score };
+    });
+
+    if (pairs.length === 0) {
+        if (scoreScatterChart) scoreScatterChart.destroy();
+        scoreScatterChart = null;
+        document.getElementById('score-scatter-stats').textContent = 'Aucune note';
+        return;
+    }
+
+    const n = pairs.length;
+    const meanX = pairs.reduce((sum, pair) => sum + pair.x, 0) / n;
+    const meanY = pairs.reduce((sum, pair) => sum + pair.y, 0) / n;
+    const covariance = pairs.reduce(
+        (sum, pair) => sum + (pair.x - meanX) * (pair.y - meanY),
+        0
+    );
+    const varianceX = pairs.reduce(
+        (sum, pair) => sum + (pair.x - meanX) ** 2,
+        0
+    );
+    const slope = varianceX > 0 ? covariance / varianceX : 0;
+    const intercept = meanY - slope * meanX;
+    const xMinimum = Math.max(1, Math.min(...pairs.map(pair => pair.x)));
+    const xMaximum = Math.max(...pairs.map(pair => pair.x));
+
+    const regressionData = [
+        { x: xMinimum, y: slope * xMinimum + intercept },
+        { x: xMaximum, y: slope * xMaximum + intercept },
+    ];
+    const meanData = [
+        { x: xMinimum, y: meanY },
+        { x: xMaximum, y: meanY },
+    ];
+
+    document.getElementById('score-scatter-stats').textContent =
+        `Moyenne transformée : ${meanY.toFixed(2)} / 20`;
+
+    if (scoreScatterChart) scoreScatterChart.destroy();
+    scoreScatterChart = new Chart(document.getElementById('score-transform-chart'), {
+        type: 'scatter',
+        data: {
+            datasets: [
+                {
+                    type: 'scatter',
+                    label: 'Notes transformées du i-ème meilleur étudiant',
+                    data: pairs,
+                    backgroundColor: 'rgba(53, 92, 125, 0.72)',
+                    borderColor: '#355c7d',
+                    pointRadius: 5,
+                    pointHoverRadius: 7,
+                },
+                {
+                    type: 'line',
+                    label: 'Régression linéaire',
+                    data: regressionData,
+                    borderColor: '#d62728',
+                    backgroundColor: '#d62728',
+                    borderWidth: 3,
+                    pointRadius: 0,
+                    tension: 0,
+                },
+                {
+                    type: 'line',
+                    label: 'Moyenne',
+                    data: meanData,
+                    borderColor: '#ff8c00',
+                    backgroundColor: '#ff8c00',
+                    borderWidth: 3,
+                    pointRadius: 0,
+                    borderDash: [8, 5],
+                    tension: 0,
+                },
+            ],
+        },
+        options: {
+            maintainAspectRatio: false,
+            responsive: true,
+            scales: {
+                x: { min: 1, max: xMaximum, title: { display: true, text: 'Rang (1er étudiant au meilleur)' } },
+                y: { min: 0, max: 20, title: { display: true, text: 'Note transformée / 20' } },
+            },
+            plugins: {
+                legend: { display: true },
+            },
+        },
+    });
+}
+
 function refreshTransformedBilan() {
     if (!bilanStats) return;
     updateClassStatistics(bilanStats.notes, bilanStats.max_points);
     renderTdGroupsTable(bilanStats.notes, bilanStats.max_points);
     renderNotesTable(bilanStats);
+    renderScoreScatter(bilanStats.notes, bilanStats.max_points);
     renderBilanCharts(bilanStats);
     loadStudentChart();
 }

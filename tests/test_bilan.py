@@ -39,6 +39,8 @@ class TestBilanPage:
         assert "Note / 20" in content
         assert "scoreOutOfTwenty" in content
         assert 'href="/rapports"' in content
+        assert 'id="export-bilan-csv"' in content
+        assert "updateCsvExportLink()" in content
 
     def test_student_pdf_actions_are_available(self, client):
         """The dashboard offers a batch action and a PDF link for each copy."""
@@ -79,6 +81,10 @@ class TestBilanPage:
         assert 'id="score-average-modal"' in content
         assert 'id="apply-score-average"' in content
         assert "function applyWantedAverageAndMaximum()" in content
+        assert 'id="score-transform-chart"' in content
+        assert "function renderScoreScatter" in content
+        assert "Régression linéaire" in content
+        assert "Rang (1er étudiant au meilleur)" in content
 
 
 class TestBilanApi:
@@ -104,6 +110,17 @@ class TestBilanApi:
         # Le total des corrections par copie ne peut pas dépasser nb_questions
         for note in data["notes"]:
             assert note["nb_corr"] <= data["nb_questions"]
+
+    def test_csv_contains_transformed_score_column(self, client):
+        """The CSV export accepts alpha/beta/gamma and includes the transformed score."""
+        response = client.get(
+            "/api/bilan/export-csv",
+            query_string={"alpha": "1", "beta": "1", "gamma": "1"},
+        )
+        assert response.status_code == 200
+        csv_text = response.data.decode("utf-8-sig")
+        header = csv_text.splitlines()[0]
+        assert "Note_transformée_sur_20" in header
 
 
 class TestValidationApi:

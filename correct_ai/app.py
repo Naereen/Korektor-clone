@@ -3138,6 +3138,16 @@ def export_bilan_csv():
     """Download the class scores as a UTF-8 CSV file."""
     db = None
     try:
+        try:
+            alpha = float(request.args.get("alpha", "1"))
+            beta = float(request.args.get("beta", "0"))
+            gamma = float(request.args.get("gamma", "1"))
+        except (TypeError, ValueError):
+            alpha, beta, gamma = 1.0, 0.0, 1.0
+        alpha = max(0.0, min(4.0, alpha))
+        beta = max(-10.0, min(10.0, beta))
+        gamma = max(0.01, min(2.0, gamma))
+
         db = get_db(config.project_dir)
         question_count = db.execute("SELECT COUNT(*) FROM bareme").fetchone()[0]
         rows = db.execute("""
@@ -3164,6 +3174,7 @@ def export_bilan_csv():
                 "Nom",
                 "Note_brute",
                 "Note_sur_20",
+                "Note_transformée_sur_20",
                 "Questions_corrigees",
                 "Nombre_questions",
                 "Statut",
@@ -3174,6 +3185,13 @@ def export_bilan_csv():
             score_out_of_twenty = (
                 total / max_points * 20 if total is not None and max_points else ""
             )
+            transformed_score = ""
+            if score_out_of_twenty != "":
+                raw_score = max(0.0, min(20.0, float(score_out_of_twenty)))
+                transformed_score = max(
+                    0.0,
+                    min(20.0, alpha * (raw_score ** gamma) + beta),
+                )
             writer.writerow(
                 [
                     row["copie_id"],
@@ -3181,6 +3199,7 @@ def export_bilan_csv():
                     row["nom"] or "",
                     total if total is not None else "",
                     round(score_out_of_twenty, 2) if score_out_of_twenty != "" else "",
+                    round(transformed_score, 2) if transformed_score != "" else "",
                     row["nb_corr"],
                     question_count,
                     "Complète" if row["nb_corr"] >= question_count else "Partielle",
