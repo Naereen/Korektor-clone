@@ -12,6 +12,7 @@
   note_sur_20: "Non disponible",
   moyenne_sur_20: "Non disponible",
   titre: "Aucune donnée de rapport fournie",
+  report_mode: "long",
   performance_chart_path: "",
   appreciation_generale: "Appréciation générale non générée.",
   questions: (),
@@ -22,6 +23,7 @@
   let value = object.at(key, default: fallback)
   if value == none { fallback } else { value }
 }
+#let report-mode = get-field(data, "report_mode", "long")
 
 #set page(
   paper: "a4",
@@ -127,14 +129,14 @@
       #text(size: 15pt, weight: "bold", fill: ink)[#text(get-field(question, "note", "Non notée"))]
     ]
     #v(6pt)
-    #if get-field(question, "enonce", "") != "" {
+    #if report-mode == "long" and get-field(question, "enonce", "") != "" {
       panel("Énoncé", rich-text-noreponse(get-field(question, "enonce", "")), rgb("#eef3f6"), rgb("#356b8b"))
     }
-    #v(7pt)
-    #if get-field(question, "corrige", "") != "" {
+    #if report-mode == "long" { v(7pt) }
+    #if report-mode == "long" and get-field(question, "corrige", "") != "" {
       panel("Corrigé", rich-text-noreponse(get-field(question, "corrige", "")), rgb("#edf8f1"), rgb("#207a50"))
     }
-    #v(7pt)
+    #if report-mode == "long" { v(7pt) }
     #if get-field(question, "appreciation", "") != "" {
       panel("Appréciation du correcteur", rich-text-comment(get-field(question, "appreciation", "")), rgb("#fdf0ef"), rgb("#ba3835"))
     }

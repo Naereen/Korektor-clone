@@ -283,6 +283,7 @@ def generate_student_pdf(
     db_path: str,
     output_pdf_path: str,
     provider=None,
+    report_mode="long",
 ) -> str:
     """Compile a student's illustrated feedback PDF and return its output path.
 
@@ -424,6 +425,7 @@ def generate_student_pdf(
                 "Correction de copie",
             ),
             "performance_chart_path": performance_chart,
+            "report_mode": report_mode,
             "appreciation_generale": _markdown_to_typst(
                 general_appreciation,
                 allow_raw_typst=False,

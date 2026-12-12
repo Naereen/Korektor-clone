@@ -800,7 +800,7 @@ function renderNotesTable(data) {
         rows += '<td data-value="' + (isFull ? 1 : 0) + '">' + statusBadge + '</td>';
         const copyId = Number(n.copie_id);
         rows += '<td class="student-pdf-column">' + (Number.isInteger(copyId) && copyId > 0
-            ? `<a class="btn btn-sm btn-outline-danger" href="/api/copies/${copyId}/pdf?refresh=1" download="Copie_${String(copyId).padStart(2, '0')}.pdf" title="Télécharger le PDF annoté de la copie ${copyId}"><i class="bi bi-download" aria-hidden="true"></i> PDF élève</a>`
+            ? `<div class="d-flex gap-1 flex-wrap"><a class="btn btn-sm btn-outline-danger" href="/api/copies/${copyId}/pdf?refresh=1" download="Rapport_long_copie_${String(copyId).padStart(2, '0')}.pdf" title="Télécharger le rapport long de la copie ${copyId}"><i class="bi bi-download" aria-hidden="true"></i> Long</a><a class="btn btn-sm btn-outline-secondary" href="/api/copies/${copyId}/pdf/short?refresh=1" download="Rapport_court_copie_${String(copyId).padStart(2, '0')}.pdf" title="Télécharger le rapport court de la copie ${copyId}"><i class="bi bi-download" aria-hidden="true"></i> Court</a></div>`
             : '-') + '</td>';
         rows += '</tr>';
     });

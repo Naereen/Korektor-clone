@@ -485,7 +485,7 @@ def test_student_pdf_is_generated_inline_then_reused(project_client, monkeypatch
     db.close()
     calls = []
 
-    def fake_generate(copy_id, db_path, output_path, provider=None):
+    def fake_generate(copy_id, db_path, output_path, provider=None, report_mode="long"):
         calls.append((copy_id, db_path, output_path))
         make_pdf(output_path)
         return str(output_path)
@@ -500,7 +500,7 @@ def test_student_pdf_is_generated_inline_then_reused(project_client, monkeypatch
     assert client.get("/api/copies/1/pdf?refresh=1").status_code == 200
     assert len(calls) == 2
     assert calls[0][0] == 1
-    assert calls[0][2] == str(project / "exports_pdf" / "Copie_01.pdf")
+    assert calls[0][2] == str(project / "exports_pdf" / "Rapport_long_copie_01.pdf")
 
 
 def test_generate_all_student_pdfs_reports_partial_failure(project_client, monkeypatch):
@@ -512,7 +512,7 @@ def test_generate_all_student_pdfs_reports_partial_failure(project_client, monke
     db.commit()
     db.close()
 
-    def fake_generate(copy_id, db_path, output_path, provider=None):
+    def fake_generate(copy_id, db_path, output_path, provider=None, report_mode="long"):
         if copy_id == 2:
             raise RuntimeError("Typst indisponible pour cette copie")
         make_pdf(output_path)
@@ -525,8 +525,10 @@ def test_generate_all_student_pdfs_reports_partial_failure(project_client, monke
     assert data["generated"] == 2
     assert data["total"] == 3
     assert data["errors"][0]["copie_id"] == 2
-    assert (project / "exports_pdf" / "Copie_01.pdf").exists()
-    assert (project / "exports_pdf" / "Copie_03.pdf").exists()
+    assert (project / "exports_pdf" / "Rapport_long_copie_01.pdf").exists()
+    assert (project / "exports_pdf" / "Rapport_court_copie_01.pdf").exists()
+    assert (project / "exports_pdf" / "Rapport_long_copie_03.pdf").exists()
+    assert (project / "exports_pdf" / "Rapport_court_copie_03.pdf").exists()
 
 
 def test_correction_crop_is_inline_and_cannot_escape_project(project_client, tmp_path):
@@ -614,7 +616,7 @@ def test_generate_all_student_pdfs_success(project_client, monkeypatch):
     db.commit()
     db.close()
 
-    def fake_generate(copy_id, db_path, output_path, provider=None):
+    def fake_generate(copy_id, db_path, output_path, provider=None, report_mode="long"):
         make_pdf(output_path)
         return str(output_path)
 

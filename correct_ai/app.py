@@ -1933,7 +1933,7 @@ def api_student_pdf(copie_id):
         if copy is None:
             return jsonify({"error": f"Copie {copie_id} introuvable"}), 404
 
-        pdf_path = Path(config.get_path("exports_pdf", f"Copie_{copie_id:02d}.pdf")).resolve()
+        pdf_path = Path(config.get_path("exports_pdf", f"Rapport_long_copie_{copie_id:02d}.pdf")).resolve()
         if request.args.get("refresh") == "1" or not pdf_path.is_file():
             pdf_path.parent.mkdir(parents=True, exist_ok=True)
             generate_student_pdf(
@@ -1946,6 +1946,31 @@ def api_student_pdf(copie_id):
     except (OSError, RuntimeError, sqlite3.Error) as error:
         app.logger.exception("Impossible de générer le PDF de la copie %s", copie_id)
         return jsonify({"error": f"Génération du PDF impossible : {error}"}), 500
+
+
+@app.route("/api/copies/<int:copie_id>/pdf/short")
+def api_student_short_pdf(copie_id):
+    """Generate or serve the concise individual correction report."""
+    db_path = Path(config.get_path("korektor.db")).resolve()
+    if not db_path.is_file():
+        return jsonify({"error": "Base de données introuvable pour ce projet"}), 404
+    try:
+        pdf_path = Path(
+            config.get_path("exports_pdf", f"Rapport_court_copie_{copie_id:02d}.pdf")
+        ).resolve()
+        if request.args.get("refresh") == "1" or not pdf_path.is_file():
+            pdf_path.parent.mkdir(parents=True, exist_ok=True)
+            generate_student_pdf(
+                copie_id,
+                str(db_path),
+                str(pdf_path),
+                provider=get_provider(config.inference_provider),
+                report_mode="short",
+            )
+        return send_file(pdf_path, mimetype="application/pdf", as_attachment=False)
+    except (OSError, RuntimeError, sqlite3.Error) as error:
+        app.logger.exception("Impossible de générer le PDF court de la copie %s", copie_id)
+        return jsonify({"error": f"Génération du PDF court impossible : {error}"}), 500
 
 
 @app.route("/api/copies/generate-all-pdfs", methods=["POST"])
@@ -1977,8 +2002,15 @@ def api_generate_all_student_pdfs():
             generate_student_pdf(
                 copy_id,
                 str(db_path),
-                str(output_dir / f"Copie_{copy_id:02d}.pdf"),
+                str(output_dir / f"Rapport_long_copie_{copy_id:02d}.pdf"),
                 provider=get_provider(config.inference_provider),
+            )
+            generate_student_pdf(
+                copy_id,
+                str(db_path),
+                str(output_dir / f"Rapport_court_copie_{copy_id:02d}.pdf"),
+                provider=get_provider(config.inference_provider),
+                report_mode="short",
             )
             generated += 1
         except (OSError, RuntimeError, sqlite3.Error) as error:

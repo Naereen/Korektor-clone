@@ -199,6 +199,36 @@ def test_student_report_template_accepts_partial_json(
         assert expected_note in text
 
 
+def test_generate_short_student_pdf(tmp_path):
+    db = get_db(str(tmp_path))
+    init_db(db)
+    db.execute("INSERT INTO sujet (contenu) VALUES ('# Évaluation')")
+    db.execute("INSERT INTO corrige (contenu) VALUES ('**Q1.** Réponse attendue')")
+    db.execute(
+        "INSERT INTO bareme (id, question, texte_question, reponse_attendue, type_qcm, points) "
+        "VALUES (1, 'Q1', 'Énoncé visible seulement en long', 'Corrigé caché en court', 0, 2)"
+    )
+    db.execute("INSERT INTO copies (id, nom, prenom) VALUES (1, 'Court', 'Étudiant')")
+    db.execute(
+        "INSERT INTO corrections (copie_id, bareme_id, reponse_etudiant, note_llm, commentaire_llm) "
+        "VALUES (1, 1, 'Réponse', 1.5, 'Remarque courte')"
+    )
+    db.commit()
+    db.close()
+
+    result = generate_student_pdf(
+        1,
+        str(tmp_path / "korektor.db"),
+        "Rapport_court_copie_01.pdf",
+        report_mode="short",
+    )
+    with pymupdf.open(result) as document:
+        text = "\n".join(page.get_text() for page in document)
+    assert "Remarque courte" in text
+    assert "Énoncé visible seulement en long" not in text
+    assert "Corrigé caché en court" not in text
+
+
 def test_generate_student_pdf_rejects_unknown_copy(tmp_path):
     """A missing copy must not leave an empty report behind."""
     db = get_db(str(tmp_path))
