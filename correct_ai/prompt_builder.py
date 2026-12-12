@@ -157,8 +157,9 @@ Remplace uniquement les valeurs de note, reponse_etudiant, commentaire, raisonne
 7. Si l'étudiant n'a pas répondu, conserve note=0.0, reponse_etudiant="", commentaire="Non répondu.", raisonnement="Aucune réponse visible." et locations=[].
 8. NE SUPPRIME ET N'AJOUTE AUCUNE CLÉ. Ne modifie pas num_question ni bareme.
 9. locations est une liste d'objets {"page": numéro, "bbox": [xmin, ymin, xmax, ymax]}. Chaque page est numérotée à partir de 1 et chaque bbox est relative à cette page.
-10. Si une réponse s'étend sur plusieurs pages consécutives, ajoute une localisation pour chaque page contenant une partie de la réponse, dans l'ordre des pages. Ne fusionne jamais des coordonnées de pages différentes dans une seule bbox.
-11. Pour chaque localisation, bbox contient quatre entiers normalisés entre 0 et 1000, origine en haut à gauche, couvrant l'encre manuscrite réellement visible de la réponse sur cette page (y compris les codes et le numéro de question si présent). Sa largeur et sa hauteur doivent dépasser 20 unités. Si aucune localisation n'est fiable, utilise locations=[].
+10. Ignore strictement tout texte ou schéma barré/raturé, même s'il reste lisible. Préserve scrupuleusement l'indentation du code manuscrit dans des blocs Markdown indentés. Si un symbole mathématique ou un caractère est illisible, écris [ILLISIBLE] plutôt que d'inventer une valeur plausible.
+11. Si une réponse s'étend sur plusieurs pages consécutives, ajoute une localisation pour chaque page contenant une partie de la réponse, dans l'ordre des pages. Ne fusionne jamais des coordonnées de pages différentes dans une seule bbox.
+12. Pour chaque localisation, bbox contient quatre entiers normalisés entre 0 et 1000, origine en haut à gauche, couvrant l'encre manuscrite réellement visible de la réponse sur cette page (y compris les codes et le numéro de question si présent). Sa largeur et sa hauteur doivent dépasser 20 unités. Si aucune localisation n'est fiable, utilise locations=[].
 """
 
     return prompt
@@ -237,7 +238,8 @@ Complète EXACTEMENT le template JSON ci-dessous. Ne supprime ni n'ajoute de cl�
 4. Renseigne raisonnement avec une justification concise de la note, réservée à l'enseignant.
 5. NE SUPPRIME ET N'AJOUTE AUCUNE CLÉ. Ne modifie pas num_question ni bareme.
 6. locations est une liste d'objets {"page": numéro, "bbox": [xmin, ymin, xmax, ymax]}; les pages sont numérotées à partir de 1 et les coordonnées sont relatives à chaque page.
-7. Si une réponse s'étend sur plusieurs pages consécutives, ajoute une localisation par page, dans l'ordre, sans fusionner leurs coordonnées. Chaque bbox couvre toute l'encre manuscrite de la réponse sur cette page avec quatre entiers normalisés de 0 à 1000; largeur et hauteur supérieures à 20. Si la localisation n'est pas fiable, utilise locations=[].
+7. Ignore strictement tout texte ou schéma barré/raturé, même s'il reste lisible. Préserve scrupuleusement l'indentation du code manuscrit dans des blocs Markdown indentés. Si un symbole mathématique ou un caractère est illisible, écris [ILLISIBLE] plutôt que d'inventer une valeur plausible.
+8. Si une réponse s'étend sur plusieurs pages consécutives, ajoute une localisation par page, dans l'ordre, sans fusionner leurs coordonnées. Chaque bbox couvre toute l'encre manuscrite de la réponse sur cette page avec quatre entiers normalisés de 0 à 1000; largeur et hauteur supérieures à 20. Si la localisation n'est pas fiable, utilise locations=[].
 """
 
     return prompt
