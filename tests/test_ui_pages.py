@@ -302,7 +302,8 @@ class TestDocumentationPage:
         assert "Livret PDF individuel (Typst)" in content
         assert "correct_ai.pdf_builder" in content
         assert "generate_student_pdf" in content
-        assert "rapports_pdf/Copie_01.pdf" in content
+        assert "Rapport_long_copie_01.pdf" in content
+        assert "Rapport_court_copie_01.pdf" in content
 
     def test_navigation_contains_documentation_after_bilan(self, client):
         """Ensure Documentation appears after Bilan in the shared navigation."""

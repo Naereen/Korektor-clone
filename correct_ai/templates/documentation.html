@@ -150,13 +150,13 @@ uv run python correct_ai/app.py</code></pre>
         <ol>
             <li><strong>Import</strong> : sélectionner le projet, vérifier les fichiers, générer le barème et importer le PDF. Conserver l'option <strong>PDF déjà en A4</strong> pour un scan A4 ; la décocher pour découper des feuilles A3. Indiquer aussi le nombre de pages A4 par copie : la valeur proposée est 2 en import A4 et 4 en mode livret.</li>
             <li><strong>Vérif Barème</strong> : rechercher et filtrer les questions, modifier leur type, leurs points et leurs réponses dans l'éditeur CodeMirror. Ajouter ou réordonner les questions puis enregistrer avant le découpage. Une question déjà corrigée ne peut pas être supprimée.</li>
-            <li><strong>Découpage</strong> : valider les débuts de copie et l'identification des étudiants. La taille choisie à l'import détermine les aperçus affichés et le nombre de pages incluses dans chaque PDF individuel.</li>
+            <li><strong>Découpage</strong> : valider les débuts de copie et l'identification des étudiants. Ajuster les marges haute, gauche et droite, les coins anonymisés hachurés et les aperçus déplaçables à la souris. La barre reste fixe lors du défilement.</li>
             <li><strong>OCR</strong> : lancer l'extraction sur une plage de copies. La case <strong>Forcer</strong> permet de recalculer les extractions existantes.</li>
             <li><strong>Vérif OCR</strong> : relire et corriger le texte page par page dans l'éditeur CodeMirror Markdown, avec numéros de ligne.</li>
             <li><strong>Correction</strong> : lancer la correction incrémentale. La case <strong>Forcer</strong> permet d'écraser les corrections existantes.</li>
-            <li><strong>Vérif Correction</strong> : contrôler les réponses, les commentaires, le raisonnement et les notes. Si une question possède un extrait manuscrit annoté, afficher son image et ses zones d'erreur. Le bouton <strong>Générer &amp; Voir le PDF Élève</strong> enregistre les modifications en attente avant d'ouvrir un livret actualisé dans un nouvel onglet.</li>
-            <li><strong>Bilan</strong> : consulter l'état global, les notes, les copies incomplètes et les graphiques de l'évaluation. Le bouton <strong>Générer tous les PDF Élèves (Typst)</strong> produit les livrets dans <code>exports_pdf/</code> ; la colonne <strong>PDF élève</strong> permet de télécharger le livret à jour de chaque copie.</li>
-            <li><strong>Résumé correcteur</strong> : consulter les énoncés et les appréciations résumées avec rendu Markdown, ainsi que le minimum, la moyenne et le maximum des notes disponibles pour chaque question, y compris celles des copies incomplètes. Générer les appréciations par question à partir des commentaires LLM, puis l'appréciation globale à partir de ces synthèses et des notes finales des copies entièrement notées. Les commentaires et les notes anonymisées sont transmis au fournisseur LLM configuré. Les synthèses sont enregistrées dans la base du projet et marquées périmées si leurs données changent ; l'option <strong>Tout régénérer</strong> les renouvelle. Le bouton <strong>Rapport PDF</strong> télécharge un rapport Typst avec les énoncés mis en forme dans <code>exports_pdf/Resume_correcteur.pdf</code>, sans nouvel appel au LLM ; les synthèses absentes ou périmées y sont signalées. Le panneau <strong>Journaux du résumé correcteur</strong>, en bas de page, affiche les opérations et les erreurs techniques depuis <code>logs/resume_correcteur.log</code> ; il offre l'actualisation automatique et l'effacement du journal actif.</li>
+            <li><strong>Vérif Correction</strong> : contrôler les réponses, les commentaires, le raisonnement et les notes. Les commentaires et raisonnements disposent d'onglets <strong>Markdown</strong> et <strong>Aperçu</strong>, avec Aperçu par défaut et rendu sécurisé. Si une question possède un extrait manuscrit annoté, afficher son image et ses zones d'erreur.</li>
+            <li><strong>Bilan</strong> : consulter les notes, copies incomplètes et graphiques. Ajuster les paramètres $\alpha$, $\beta$, $\gamma$ de $x \mapsto \alpha x^\gamma+\beta$, mémorisés dans le navigateur, ou viser automatiquement une moyenne/max. Exporter le CSV avec <code>Note_transformée_sur_20</code>. Télécharger depuis chaque ligne un rapport long ou court.</li>
+            <li><strong>Résumé correcteur</strong> : éditer/visualiser les synthèses par question et la synthèse globale en onglets <strong>Markdown/Aperçu</strong>, régénérer une synthèse précise et suivre les états vert/orange/gris/rouge. Le rapport synthétique reste disponible en PDF Typst dans <code>exports_pdf/Resume_correcteur.pdf</code>.</li>
         </ol>
         <p>Les étapes automatiques enchaînent directement sur la suivante après un succès : Import vers Vérif Barème, Vérif Barème vers Découpage après enregistrement, Découpage vers OCR, OCR vers Vérif OCR, puis Correction vers Vérif Correction. Les pages de relecture proposent une action explicite pour sauvegarder avant d'avancer. Le Bilan contient un accès direct aux Rapports. En cas d'annulation ou d'erreur, la page courante est conservée afin de consulter les journaux ou de reprendre le travail.</p>
 
@@ -168,6 +168,7 @@ uv run python correct_ai/app.py</code></pre>
             <li><strong>Profil moyen de la classe</strong> : comparaison, question par question, entre le barème et la moyenne obtenue par la classe.</li>
             <li><strong>Dispersion par question</strong> : distributions en violon avec points individuels, boîte à moustaches et moyenne, dans une zone dimensionnée pour garder le titre entièrement visible.</li>
             <li><strong>Résultats détaillés</strong> : comparaison du barème et des points obtenus par un étudiant sélectionné ou par la moyenne de la classe.</li>
+            <li><strong>Notes brutes et transformées</strong> : nuage des étudiants classés du premier au dernier, ligne de moyenne, droite de régression avec équation, $R^2$ et RMSE.</li>
         </ul>
         <p>Chaque graphique peut être téléchargé individuellement en PNG. Le bouton <strong>Exporter tous les graphiques en PNG</strong>, situé en haut de la page, sauvegarde l'ensemble des graphiques dans le sous-dossier <code>graphiques_notes/</code> du projet actif. Les images sont générées avec un fond blanc.</p>
     </section>
@@ -200,7 +201,7 @@ uv run python correct_ai/app.py</code></pre>
 
     <section id="livret" class="documentation-section">
         <h2>Livret PDF individuel (Typst)</h2>
-        <p>Le module <code>correct_ai.pdf_builder</code> génère un livret A4 par étudiant depuis <code>korektor.db</code> : nom, prénom, note globale, moyenne des copies notées, énoncé et corrigé par question, appréciation et, si disponible, recadrage du scan avec ses annotations rouges. Les notes validées par le professeur priment sur celles de l'IA.</p>
+        <p>Le module <code>correct_ai.pdf_builder</code> génère deux livrets A4 individuels depuis <code>korektor.db</code>. Le rapport long (<code>Rapport_long_copie_XX.pdf</code>) contient les énoncés, corrigés, appréciations, notes, graphiques et recadrages annotés ; le rapport court (<code>Rapport_court_copie_XX.pdf</code>) conserve les notes, appréciations, graphique et synthèse générale sans énoncé ni corrigé. Les notes validées priment sur celles de l'IA.</p>
         <p>La bibliothèque Python <code>typst</code> compile directement le PDF, sans exécutable Typst séparé. Les caractères Unicode et les notations mathématiques sont affichés comme du texte, sans interprétation du contenu comme code Typst.</p>
         <p>Le livret utilise la police <strong>TeX Gyre Pagella</strong>, proche de Palatino. Sous Debian/Ubuntu, elle est fournie par <code>fonts-texgyre</code> ; en son absence, Typst utilise <code>DejaVu Sans</code> comme police de repli.</p>
         <pre><code>from correct_ai.pdf_builder import generate_student_pdf
@@ -208,9 +209,16 @@ uv run python correct_ai/app.py</code></pre>
 generate_student_pdf(
     copie_id=1,
     db_path="exemple/korektor.db",
-    output_pdf_path="rapports_pdf/Copie_01.pdf",
+    output_pdf_path="exports_pdf/Rapport_long_copie_01.pdf",
+)
+
+generate_student_pdf(
+    copie_id=1,
+    db_path="exemple/korektor.db",
+    output_pdf_path="exports_pdf/Rapport_court_copie_01.pdf",
+    report_mode="short",
 )</code></pre>
-        <p>Un chemin de sortie relatif est résolu depuis le dossier du projet. Le JSON et les images utilisés pour la compilation sont temporaires et supprimés une fois le PDF généré.</p>
+        <p>Un chemin de sortie relatif est résolu depuis le dossier du projet. Chaque génération conserve aussi son template, son JSON adjacent, ses graphiques/crops et son dossier <code>vendor/</code> dans <code>rapports_typst/copie_XX/</code> ou <code>rapports_typst/synthese/</code>, afin de pouvoir les éditer et les recompiler directement.</p>
     </section>
 
     <section id="api" class="documentation-section">
@@ -269,7 +277,7 @@ uv run python correct_ai/batch_correction_v2.py \
         <ul>
             <li>visualisation page par page des PDF ;</li>
             <li>édition du Markdown extrait avec CodeMirror, coloration Markdown, numéros de ligne et retour automatique à la ligne ;</li>
-            <li>prévisualisation avec rendu LaTeX par MathJax ;</li>
+            <li>prévisualisation Markdown avec rendu LaTeX par MathJax, disponible par onglets pour les commentaires et raisonnements ;</li>
             <li>sauvegarde et annulation des modifications ;</li>
             <li>détection des erreurs courantes de LaTeX ;</li>
             <li>reconstruction de <code>extraction.md</code> à partir des pages.</li>
