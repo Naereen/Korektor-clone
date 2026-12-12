@@ -53,6 +53,36 @@
         z-index: 2;
     }
 
+    .vertical-margin-line {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 3px;
+        background: #dc3545;
+        box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.8);
+        cursor: ew-resize;
+        pointer-events: auto;
+        z-index: 3;
+    }
+
+    .anonymisation-corner {
+        position: absolute;
+        top: 0;
+        left: 0;
+        background:
+            repeating-linear-gradient(
+                45deg,
+                rgba(220, 53, 69, 0.08),
+                rgba(220, 53, 69, 0.08) 3px,
+                rgba(220, 53, 69, 0.18) 3px,
+                rgba(220, 53, 69, 0.18) 5px
+            );
+        border-right: 1px solid rgba(220, 53, 69, 0.45);
+        border-bottom: 1px solid rgba(220, 53, 69, 0.45);
+        pointer-events: none;
+        z-index: 1;
+    }
+
     .banner-state {
         font-size: 0.8rem;
         color: #6c757d;
@@ -86,6 +116,9 @@
     }
 
     .header-ctrl {
+        position: sticky;
+        top: 95px;
+        z-index: 20;
         background: white;
         padding: 15px;
         border-radius: 8px;
@@ -101,7 +134,14 @@
     }
 
     .header-slider input {
-        width: 100%;
+        width: 50%;
+    }
+
+    .anonymisation-sliders {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(180px, 1fr));
+        gap: 16px;
+        min-width: 620px;
     }
 </style>
 {% endblock %}
@@ -113,9 +153,19 @@
         <p class="mb-0 text-muted">Par défaut, les pages sont des suites. Sélectionnez un étudiant pour créer une
             <b>nouvelle copie</b> (en vert).</p>
     </div>
-    <div class="header-slider">
-        <label for="header-ratio" class="form-label mb-1">Hauteur du bandeau par défaut : <strong id="header-ratio-value">{{ header_ratio_percent }} %</strong></label>
-        <input id="header-ratio" type="range" min="0" max="50" value="{{ header_ratio_percent }}" step="1" oninput="updateHeaderRatio(this.value)">
+    <div class="anonymisation-sliders">
+        <div class="header-slider">
+            <label for="header-ratio" class="form-label mb-1">Marge haute : <strong id="header-ratio-value">{{ header_ratio_percent }} %</strong></label>
+            <input id="header-ratio" type="range" min="0" max="50" value="{{ header_ratio_percent }}" step="1" oninput="updateHeaderRatio(this.value)">
+        </div>
+        <div class="header-slider">
+            <label for="left-margin-ratio" class="form-label mb-1">Marge gauche : <strong id="left-margin-ratio-value">{{ left_margin_ratio_percent }} %</strong></label>
+            <input id="left-margin-ratio" type="range" min="0" max="50" value="{{ left_margin_ratio_percent }}" step="1" oninput="updateLeftMarginRatio(this.value)">
+        </div>
+        <div class="header-slider">
+            <label for="right-margin-ratio" class="form-label mb-1">Marge droite : <strong id="right-margin-ratio-value">{{ right_margin_ratio_percent }} %</strong></label>
+            <input id="right-margin-ratio" type="range" min="0" max="50" value="{{ right_margin_ratio_percent }}" step="1" oninput="updateRightMarginRatio(this.value)">
+        </div>
     </div>
     <button id="submitBtn" class="btn btn-success fw-bold" onclick="submitData()">Valider et traiter</button>
 </div>
@@ -135,8 +185,11 @@
     const students = JSON.parse(splitConfig.dataset.students);
     const cardsData = [];
     let headerRatio = Number(document.getElementById('header-ratio').value) / 100;
+    let leftMarginRatio = Number(document.getElementById('left-margin-ratio').value) / 100;
+    let rightMarginRatio = Number(document.getElementById('right-margin-ratio').value) / 100;
     let headerRatioSaveTimer = null;
     const fallbackPageHeight = 842;
+    const fallbackPageWidth = 595;
 
     async function persistHeaderRatio() {
         clearTimeout(headerRatioSaveTimer);
@@ -144,7 +197,11 @@
             const response = await fetch('/api/split/header-ratio', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ header_ratio: headerRatio })
+                body: JSON.stringify({
+                    header_ratio: headerRatio,
+                    left_margin_ratio: leftMarginRatio,
+                    right_margin_ratio: rightMarginRatio
+                })
             });
             if (!response.ok) throw new Error('Échec de l’enregistrement du réglage');
         } catch (error) {
@@ -165,6 +222,66 @@
         });
         clearTimeout(headerRatioSaveTimer);
         headerRatioSaveTimer = setTimeout(persistHeaderRatio, 250);
+        refreshMarginLines();
+    }
+
+    function updateLeftMarginRatio(value) {
+        leftMarginRatio = Number(value) / 100;
+        document.getElementById('left-margin-ratio-value').innerText = `${value} %`;
+        cardsData.forEach((card, index) => {
+            if (card.left_margin_custom) return;
+            const image = document.querySelector(`#card-${index} .card-img`);
+            card.left_margin_width = Math.round((image?.naturalWidth || fallbackPageWidth) * leftMarginRatio);
+            updateBannerControl(index);
+        });
+        clearTimeout(headerRatioSaveTimer);
+        headerRatioSaveTimer = setTimeout(persistHeaderRatio, 250);
+        refreshMarginLines();
+    }
+
+    function updateRightMarginRatio(value) {
+        rightMarginRatio = Number(value) / 100;
+        document.getElementById('right-margin-ratio-value').innerText = `${value} %`;
+        clearTimeout(headerRatioSaveTimer);
+        headerRatioSaveTimer = setTimeout(persistHeaderRatio, 250);
+        refreshMarginLines();
+    }
+
+    function refreshMarginLines() {
+        cardsData.forEach((card, index) => {
+            const preview = document.querySelector(`#card-${index} .preview`);
+            if (!preview) return;
+            preview.querySelectorAll('.vertical-margin-line').forEach(line => line.remove());
+            const image = preview.querySelector('.card-img');
+            const imageWidth = image.naturalWidth || fallbackPageWidth;
+            const leftWidth = card.left_margin_width || Math.round(imageWidth * leftMarginRatio);
+            if (leftWidth > 0) {
+                const left = document.createElement('div');
+                left.className = 'vertical-margin-line';
+                left.style.cssText = `position:absolute;top:0;bottom:0;width:3px;background:#dc3545;left:${Math.min(100, (leftWidth / imageWidth) * 100)}%;z-index:3;`;
+                left.setAttribute('role', 'slider');
+                left.setAttribute('aria-label', 'Largeur de la marge verticale gauche');
+                left.tabIndex = 0;
+                left.onpointerdown = event => dragLeftMargin(event, index);
+                preview.appendChild(left);
+            }
+            if (rightMarginRatio > 0) {
+                const right = document.createElement('div');
+                right.className = 'vertical-margin-line';
+                right.style.cssText = `position:absolute;top:0;bottom:0;width:3px;background:#dc3545;left:${(1 - rightMarginRatio) * 100}%;z-index:2;pointer-events:none;`;
+                preview.appendChild(right);
+            }
+            preview.querySelectorAll('.anonymisation-corner').forEach(corner => corner.remove());
+            if (leftWidth > 0) {
+                const imageHeight = image.naturalHeight || fallbackPageHeight;
+                const bannerHeight = card.banner_height || Math.round(imageHeight * headerRatio);
+                const corner = document.createElement('div');
+                corner.className = 'anonymisation-corner';
+                corner.style.width = `${Math.min(100, (leftWidth / imageWidth) * 100)}%`;
+                corner.style.height = `${Math.min(100, (bannerHeight / imageHeight) * 100)}%`;
+                preview.appendChild(corner);
+            }
+        });
     }
 
     function updateBannerControl(index) {
@@ -174,12 +291,20 @@
         const line = cardEl.querySelector('.cut-line');
         const state = cardEl.querySelector('.banner-state');
         const input = cardEl.querySelector('.banner-height');
+        const leftInput = cardEl.querySelector('.left-margin-width');
+        const leftState = cardEl.querySelector('.left-margin-state');
         const height = card.banner_height || 0;
+        const leftWidth = card.left_margin_width || 0;
         const imageHeight = image.naturalHeight || fallbackPageHeight;
+        const imageWidth = image.naturalWidth || fallbackPageWidth;
         line.style.top = `${Math.min(100, (height / imageHeight) * 100)}%`;
         input.value = Math.round(height);
+        leftInput.value = Math.round(leftWidth);
         state.textContent = `H = ${Math.round(height)} px (${card.banner_custom ? 'personnalisé' : 'défaut'})`;
         state.classList.toggle('text-danger', card.banner_custom);
+        leftState.textContent = `L = ${Math.round(leftWidth)} px (${card.left_margin_custom ? 'personnalisé' : 'défaut'})`;
+        leftState.classList.toggle('text-danger', card.left_margin_custom);
+        refreshMarginLines();
     }
 
     function setBannerHeight(index, value, custom = true) {
@@ -192,6 +317,42 @@
     function resetBannerHeight(index) {
         const image = document.querySelector(`#card-${index} .card-img`);
         setBannerHeight(index, (image.naturalHeight || fallbackPageHeight) * headerRatio, false);
+    }
+
+    function setLeftMarginWidth(index, value, custom = true) {
+        const width = Math.max(0, Number(value) || 0);
+        cardsData[index].left_margin_width = Math.round(width);
+        cardsData[index].left_margin_custom = custom;
+        updateBannerControl(index);
+    }
+
+    function resetLeftMarginWidth(index) {
+        const image = document.querySelector(`#card-${index} .card-img`);
+        setLeftMarginWidth(index, (image.naturalWidth || fallbackPageWidth) * leftMarginRatio, false);
+    }
+
+    function dragLeftMargin(event, index) {
+        event.preventDefault();
+        event.stopPropagation();
+        const preview = document.querySelector(`#card-${index} .preview`);
+        const image = preview.querySelector('.card-img');
+        const move = (moveEvent) => {
+            const bounds = image.getBoundingClientRect();
+            const width = (moveEvent.clientX - bounds.left) * (image.naturalWidth || fallbackPageWidth) / bounds.width;
+            setLeftMarginWidth(index, width);
+        };
+        const stop = () => {
+            document.removeEventListener('pointermove', move);
+            document.removeEventListener('pointerup', stop);
+            const ratio = cardsData[index].left_margin_width / (image.naturalWidth || fallbackPageWidth);
+            leftMarginRatio = Math.max(0, Math.min(0.5, ratio));
+            document.getElementById('left-margin-ratio').value = Math.round(leftMarginRatio * 100);
+            document.getElementById('left-margin-ratio-value').innerText =
+                `${Math.round(leftMarginRatio * 100)} %`;
+            persistHeaderRatio();
+        };
+        document.addEventListener('pointermove', move);
+        document.addEventListener('pointerup', stop, { once: true });
     }
 
     function dragBanner(event, index) {
@@ -257,7 +418,9 @@
                 is_continuation: true,
                 student_id: null,
                 banner_height: Math.round(fallbackPageHeight * headerRatio),
-                banner_custom: false
+                banner_custom: false,
+                left_margin_width: Math.round(fallbackPageWidth * leftMarginRatio),
+                left_margin_custom: false
             });
 
             html += `
@@ -277,18 +440,26 @@
                             </select>
                         </div>
                         <div class="d-flex align-items-center gap-2 mt-3">
-                            <label class="small mb-0" for="banner-height-${i}">Bandeau</label>
+                            <label class="small mb-0" for="banner-height-${i}">Marge haute</label>
                             <input id="banner-height-${i}" class="form-control form-control-sm banner-height" type="number" min="0" step="1" value="0" onchange="setBannerHeight(${i}, this.value)">
                             <span class="small">px</span>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="resetBannerHeight(${i})">Réinitialiser</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="resetBannerHeight(${i})">Reset horizontal</button>
                         </div>
                         <div class="banner-state mt-1" aria-live="polite"></div>
+                        <div class="d-flex align-items-center gap-2 mt-2">
+                            <label class="small mb-0" for="left-margin-width-${i}">Marge gauche</label>
+                            <input id="left-margin-width-${i}" class="form-control form-control-sm left-margin-width" type="number" min="0" step="1" value="0" onchange="setLeftMarginWidth(${i}, this.value)">
+                            <span class="small">px</span>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="resetLeftMarginWidth(${i})">Reset vertical</button>
+                        </div>
+                        <div class="left-margin-state mt-1 small text-muted" aria-live="polite"></div>
                     </div>
                 </div>
             `;
         }
         grid.innerHTML = html;
         cardsData.forEach((card, index) => updateBannerControl(index));
+        refreshMarginLines();
         refreshStudentOptions();
     }
 
@@ -321,20 +492,30 @@
 
         try {
             await persistHeaderRatio();
-            const cards = cardsData.map((card) => ({ ...card, header_ratio: headerRatio }));
+            const cards = cardsData.map((card) => ({
+                ...card,
+                header_ratio: headerRatio,
+                left_margin_ratio: leftMarginRatio,
+                right_margin_ratio: rightMarginRatio
+            }));
             const copiesConfig = {};
             let copyNumber = 1;
             cards.forEach((card, index) => {
                 if (index > 0 && !card.is_continuation) copyNumber += 1;
                 if (index === 0 || !card.is_continuation) {
                     copiesConfig[`Copie_${String(copyNumber).padStart(2, '0')}.pdf`] = {
-                        banner_height: card.banner_height
+                        banner_height: card.banner_height,
+                        left_margin_width: card.left_margin_width,
+                        left_margin_ratio: leftMarginRatio,
+                        right_margin_ratio: rightMarginRatio
                     };
                 }
             });
             const payload = {
                 cards,
                 default_banner_height: Math.round(fallbackPageHeight * headerRatio),
+                default_left_margin_ratio: leftMarginRatio,
+                default_right_margin_ratio: rightMarginRatio,
                 copies_config: copiesConfig
             };
             const response = await fetch('/api/split/process', {

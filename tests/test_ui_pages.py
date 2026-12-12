@@ -208,7 +208,32 @@ def test_split_page_uses_persisted_header_ratio(client, monkeypatch):
 
     content = client.get("/split").data.decode("utf-8")
     assert 'id="header-ratio" type="range" min="0" max="50" value="32"' in content
+
+
+def test_split_page_exposes_vertical_anonymisation_margins(client, monkeypatch):
+    from app import config, get_splitter_doc
+
+    class FakeDocument:
+        def __len__(self):
+            return 1
+
+    monkeypatch.setattr("app.get_splitter_doc", lambda: FakeDocument())
+    monkeypatch.setattr("app.load_students", lambda: [])
+    monkeypatch.setattr(config, "get_pages_per_copy", lambda: 1)
+    monkeypatch.setattr(config, "header_ratio", 0.32)
+    monkeypatch.setattr(config, "left_margin_ratio", 0.12)
+    monkeypatch.setattr(config, "right_margin_ratio", 0.08)
+
+    content = client.get("/split").data.decode("utf-8")
+    assert 'id="left-margin-ratio"' in content
+    assert 'id="right-margin-ratio"' in content
+    assert 'value="12"' in content
+    assert 'value="8"' in content
     assert 'id="header-ratio-value">32 %</strong>' in content
+    assert "dragLeftMargin" in content
+    assert "anonymisation-corner" in content
+    assert "Réinitialiser verticale" in content
+    assert "position: sticky;" in content
     assert "api/split/header-ratio" in content
 
     def test_crop_preview_and_student_pdf_action(self, client):

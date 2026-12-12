@@ -111,6 +111,19 @@ def test_project_config_persists_header_ratio(monkeypatch, tmp_path):
     assert app_module.ProjectConfig().header_ratio == 0.32
 
 
+def test_project_config_persists_vertical_margins(monkeypatch, tmp_path):
+    config_path = tmp_path / "config.json"
+    config_path.write_text(
+        '{"header_ratio": 0.32, "left_margin_ratio": 0.12, "right_margin_ratio": 0.08}',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(app_module, "CONFIG_FILE", str(config_path))
+
+    loaded = app_module.ProjectConfig()
+    assert loaded.left_margin_ratio == 0.12
+    assert loaded.right_margin_ratio == 0.08
+
+
 def test_split_header_ratio_endpoint_persists_value(project_client, monkeypatch, tmp_path):
     """The split slider endpoint writes the ratio without dropping other settings."""
     client, _ = project_client
@@ -125,7 +138,11 @@ def test_split_header_ratio_endpoint_persists_value(project_client, monkeypatch,
     response = client.post("/api/split/header-ratio", json={"header_ratio": 0.32})
 
     assert response.status_code == 200
-    assert response.get_json() == {"success": True, "header_ratio": 0.32}
+    data = response.get_json()
+    assert data["success"] is True
+    assert data["header_ratio"] == 0.32
+    assert "left_margin_ratio" in data
+    assert "right_margin_ratio" in data
     saved = json.loads(config_path.read_text(encoding="utf-8"))
     assert saved["header_ratio"] == 0.32
     assert saved["project_dir"] == str(tmp_path)

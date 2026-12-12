@@ -86,6 +86,8 @@ class ProjectConfig:
         self.project_name = "exemple"
         self.inference_provider = DEFAULT_PROVIDER
         self.header_ratio = 0.15
+        self.left_margin_ratio = 0.0
+        self.right_margin_ratio = 0.0
         self.load()
 
     @staticmethod
@@ -133,6 +135,12 @@ class ProjectConfig:
                     except (TypeError, ValueError):
                         self.header_ratio = 0.15
                     self.header_ratio = max(0.0, min(0.5, self.header_ratio))
+                    try:
+                        self.left_margin_ratio = max(0.0, min(0.5, float(data.get("left_margin_ratio", 0.0))))
+                        self.right_margin_ratio = max(0.0, min(0.5, float(data.get("right_margin_ratio", 0.0))))
+                    except (TypeError, ValueError):
+                        self.left_margin_ratio = 0.0
+                        self.right_margin_ratio = 0.0
             except:
                 pass
 
@@ -145,6 +153,8 @@ class ProjectConfig:
                     "project_name": self.project_name,
                     "inference_provider": self.inference_provider,
                     "header_ratio": self.header_ratio,
+                    "left_margin_ratio": self.left_margin_ratio,
+                    "right_margin_ratio": self.right_margin_ratio,
                 },
                 f,
                 ensure_ascii=False,
@@ -990,6 +1000,8 @@ def split_page():
         pages_per_copy=pages_per_copy,
         students=students,
         header_ratio_percent=round(config.header_ratio * 100),
+        left_margin_ratio_percent=round(config.left_margin_ratio * 100),
+        right_margin_ratio_percent=round(config.right_margin_ratio * 100),
     )
 
 
@@ -1535,9 +1547,31 @@ def save_split_header_ratio():
     if not 0 <= header_ratio <= 0.5:
         return jsonify({"success": False, "error": "Le pourcentage doit être compris entre 0 et 50 %"}), 400
 
+    def parse_margin(name, fallback):
+        raw = data.get(name, fallback)
+        if isinstance(raw, bool) or not isinstance(raw, (int, float, str)):
+            raise ValueError
+        margin = float(raw)
+        if not 0 <= margin <= 0.5:
+            raise ValueError
+        return margin
+
+    try:
+        left_margin_ratio = parse_margin("left_margin_ratio", config.left_margin_ratio)
+        right_margin_ratio = parse_margin("right_margin_ratio", config.right_margin_ratio)
+    except (TypeError, ValueError):
+        return jsonify({"success": False, "error": "Les marges doivent être comprises entre 0 et 50 %"}), 400
+
     config.header_ratio = header_ratio
+    config.left_margin_ratio = left_margin_ratio
+    config.right_margin_ratio = right_margin_ratio
     config.save()
-    return jsonify({"success": True, "header_ratio": config.header_ratio})
+    return jsonify({
+        "success": True,
+        "header_ratio": config.header_ratio,
+        "left_margin_ratio": config.left_margin_ratio,
+        "right_margin_ratio": config.right_margin_ratio,
+    })
 
 
 @app.route("/api/split/thumbnail/<int:page_num>")
@@ -1557,12 +1591,30 @@ def split_thumbnail(page_num):
             except (TypeError, ValueError):
                 header_ratio = 0.15
             header_ratio = max(0.0, min(0.5, header_ratio))
+            try:
+                left_margin_ratio = float(request.args.get("left_margin_ratio", "0"))
+                right_margin_ratio = float(request.args.get("right_margin_ratio", "0"))
+            except (TypeError, ValueError):
+                left_margin_ratio = 0.0
+                right_margin_ratio = 0.0
+            left_margin_ratio = max(0.0, min(0.5, left_margin_ratio))
+            right_margin_ratio = max(0.0, min(0.5, right_margin_ratio))
 
             pix = page.get_pixmap(dpi=72)
             if header_ratio > 0:
                 line_y = round(pix.height * header_ratio)
                 for y in range(max(0, line_y - 1), min(pix.height, line_y + 2)):
                     for x in range(pix.width):
+                        pix.set_pixel(x, y, (255, 0, 0))
+            if left_margin_ratio > 0:
+                line_x = round(pix.width * left_margin_ratio)
+                for x in range(max(0, line_x - 1), min(pix.width, line_x + 2)):
+                    for y in range(pix.height):
+                        pix.set_pixel(x, y, (255, 0, 0))
+            if right_margin_ratio > 0:
+                line_x = round(pix.width * (1 - right_margin_ratio))
+                for x in range(max(0, line_x - 1), min(pix.width, line_x + 2)):
+                    for y in range(pix.height):
                         pix.set_pixel(x, y, (255, 0, 0))
             img_data = pix.tobytes("png")
             return send_file(io.BytesIO(img_data), mimetype="image/png")
@@ -1590,6 +1642,11 @@ def split_process():
                 return jsonify({"success": False, "error": "Le pourcentage doit être compris entre 0 et 50 %"}), 400
             copies_config = {}
             default_banner_height = None
+            try:
+                default_left_margin_ratio = float(cards[0].get("left_margin_ratio", 0.0)) if cards else 0.0
+                default_right_margin_ratio = float(cards[0].get("right_margin_ratio", 0.0)) if cards else 0.0
+            except (TypeError, ValueError):
+                return jsonify({"success": False, "error": "Les marges verticales doivent être numériques"}), 400
         elif isinstance(data, dict):
             cards = data.get("cards", data.get("assignments", []))
             copies_config = data.get("copies_config", {})
@@ -1606,6 +1663,13 @@ def split_process():
                 return jsonify({"success": False, "error": "La hauteur du bandeau doit être numérique"}), 400
             if default_banner_height < 0:
                 return jsonify({"success": False, "error": "La hauteur du bandeau doit être positive"}), 400
+            try:
+                default_left_margin_ratio = float(data.get("default_left_margin_ratio", config.left_margin_ratio))
+                default_right_margin_ratio = float(data.get("default_right_margin_ratio", config.right_margin_ratio))
+            except (TypeError, ValueError):
+                return jsonify({"success": False, "error": "Les marges verticales doivent être numériques"}), 400
+            if not 0 <= default_left_margin_ratio <= 0.5 or not 0 <= default_right_margin_ratio <= 0.5:
+                return jsonify({"success": False, "error": "Les marges verticales doivent être comprises entre 0 et 50 %"}), 400
             default_header_ratio = None
         else:
             return jsonify({"success": False, "error": "Format de données invalide"}), 400
@@ -1693,8 +1757,22 @@ def split_process():
                         return jsonify({"success": False, "error": f"Hauteur invalide pour {filename}"}), 400
                     if banner_height < 0:
                         return jsonify({"success": False, "error": f"Hauteur invalide pour {filename}"}), 400
+                    try:
+                        left_margin_ratio = float(copy_settings.get("left_margin_ratio", default_left_margin_ratio))
+                        right_margin_ratio = float(copy_settings.get("right_margin_ratio", default_right_margin_ratio))
+                        left_margin_width = copy_settings.get("left_margin_width")
+                        left_margin_width = float(left_margin_width) if left_margin_width is not None else None
+                    except (TypeError, ValueError):
+                        return jsonify({"success": False, "error": f"Marge verticale invalide pour {filename}"}), 400
+                    if not 0 <= left_margin_ratio <= 0.5 or not 0 <= right_margin_ratio <= 0.5:
+                        return jsonify({"success": False, "error": f"Marge verticale invalide pour {filename}"}), 400
+                    if left_margin_width is not None and left_margin_width < 0:
+                        return jsonify({"success": False, "error": f"Marge gauche invalide pour {filename}"}), 400
                 else:
                     banner_height = None
+                    left_margin_ratio = default_left_margin_ratio
+                    right_margin_ratio = default_right_margin_ratio
+                    left_margin_width = None
 
                 # Range
                 if segments:
@@ -1719,6 +1797,28 @@ def split_process():
                     shape.draw_rect(header_rect)
                     shape.finish(color=(1, 1, 1), fill=(1, 1, 1))
                     shape.commit()
+
+                    left_width = (
+                        left_margin_width
+                        if left_margin_width is not None
+                        else rect.width * left_margin_ratio
+                    )
+                    if left_width > 0:
+                        left_rect = pymupdf.Rect(
+                            0, 0, min(rect.width, left_width), rect.height
+                        )
+                        left_shape = segment_first_page.new_shape()
+                        left_shape.draw_rect(left_rect)
+                        left_shape.finish(color=(1, 1, 1), fill=(1, 1, 1))
+                        left_shape.commit()
+                    if right_margin_ratio > 0:
+                        right_rect = pymupdf.Rect(
+                            rect.width * (1 - right_margin_ratio), 0, rect.width, rect.height
+                        )
+                        right_shape = segment_first_page.new_shape()
+                        right_shape.draw_rect(right_rect)
+                        right_shape.finish(color=(1, 1, 1), fill=(1, 1, 1))
+                        right_shape.commit()
 
                     text = f"Copie {copy_id}"
                     segment_first_page.insert_textbox(
