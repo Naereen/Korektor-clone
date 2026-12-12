@@ -88,6 +88,10 @@
         color: #6c757d;
     }
 
+    .left-margin-state.text-danger {
+        color: #dc3545 !important;
+    }
+
     .card-body {
         padding: 15px;
     }
@@ -242,6 +246,12 @@
     function updateRightMarginRatio(value) {
         rightMarginRatio = Number(value) / 100;
         document.getElementById('right-margin-ratio-value').innerText = `${value} %`;
+        cardsData.forEach((card, index) => {
+            if (card.right_margin_custom) return;
+            const image = document.querySelector(`#card-${index} .card-img`);
+            card.right_margin_width = Math.round((image?.naturalWidth || fallbackPageWidth) * rightMarginRatio);
+            updateBannerControl(index);
+        });
         clearTimeout(headerRatioSaveTimer);
         headerRatioSaveTimer = setTimeout(persistHeaderRatio, 250);
         refreshMarginLines();
@@ -265,10 +275,11 @@
                 left.onpointerdown = event => dragLeftMargin(event, index);
                 preview.appendChild(left);
             }
-            if (rightMarginRatio > 0) {
+            const rightWidth = card.right_margin_width || Math.round(imageWidth * rightMarginRatio);
+            if (rightWidth > 0) {
                 const right = document.createElement('div');
                 right.className = 'vertical-margin-line';
-                right.style.cssText = `position:absolute;top:0;bottom:0;width:3px;background:#dc3545;left:${(1 - rightMarginRatio) * 100}%;z-index:2;pointer-events:none;`;
+                right.style.cssText = `position:absolute;top:0;bottom:0;width:3px;background:#dc3545;left:${Math.max(0, 100 - (rightWidth / imageWidth) * 100)}%;z-index:2;pointer-events:none;`;
                 preview.appendChild(right);
             }
             preview.querySelectorAll('.anonymisation-corner').forEach(corner => corner.remove());
@@ -329,6 +340,18 @@
     function resetLeftMarginWidth(index) {
         const image = document.querySelector(`#card-${index} .card-img`);
         setLeftMarginWidth(index, (image.naturalWidth || fallbackPageWidth) * leftMarginRatio, false);
+    }
+
+    function setRightMarginWidth(index, value, custom = true) {
+        const width = Math.max(0, Number(value) || 0);
+        cardsData[index].right_margin_width = Math.round(width);
+        cardsData[index].right_margin_custom = custom;
+        updateBannerControl(index);
+    }
+
+    function resetRightMarginWidth(index) {
+        const image = document.querySelector(`#card-${index} .card-img`);
+        setRightMarginWidth(index, (image.naturalWidth || fallbackPageWidth) * rightMarginRatio, false);
     }
 
     function dragLeftMargin(event, index) {
@@ -420,7 +443,9 @@
                 banner_height: Math.round(fallbackPageHeight * headerRatio),
                 banner_custom: false,
                 left_margin_width: Math.round(fallbackPageWidth * leftMarginRatio),
-                left_margin_custom: false
+                left_margin_custom: false,
+                right_margin_width: Math.round(fallbackPageWidth * rightMarginRatio),
+                right_margin_custom: false
             });
 
             html += `
@@ -450,9 +475,17 @@
                             <label class="small mb-0" for="left-margin-width-${i}">Marge gauche</label>
                             <input id="left-margin-width-${i}" class="form-control form-control-sm left-margin-width" type="number" min="0" step="1" value="0" onchange="setLeftMarginWidth(${i}, this.value)">
                             <span class="small">px</span>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="resetLeftMarginWidth(${i})">Reset vertical</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="resetLeftMarginWidth(${i})">Reset gauche</button>
                         </div>
                         <div class="left-margin-state mt-1 small text-muted" aria-live="polite"></div>
+                        <div class="banner-state mt-1" aria-live="polite"></div>
+                        <div class="d-flex align-items-center gap-2 mt-2">
+                            <label class="small mb-0" for="right-margin-width-${i}">Marge droite</label>
+                            <input id="right-margin-width-${i}" class="form-control form-control-sm right-margin-width" type="number" min="0" step="1" value="0" onchange="setRightMarginWidth(${i}, this.value)">
+                            <span class="small">px</span>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="resetRightMarginWidth(${i})">Reset droite</button>
+                        </div>
+                        <div class="right-margin-state mt-1 small text-muted" aria-live="polite"></div>
                     </div>
                 </div>
             `;

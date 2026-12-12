@@ -234,6 +234,7 @@ def test_split_page_exposes_vertical_anonymisation_margins(client, monkeypatch):
     assert "anonymisation-corner" in content
     assert "Réinitialiser verticale" in content
     assert "position: sticky;" in content
+    assert ".left-margin-state.text-danger" in content
     assert "api/split/header-ratio" in content
 
     def test_crop_preview_and_student_pdf_action(self, client):
