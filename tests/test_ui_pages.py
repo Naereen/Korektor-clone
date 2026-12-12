@@ -248,6 +248,11 @@ def test_split_page_exposes_vertical_anonymisation_margins(client, monkeypatch):
         assert 'id="student-pdf-btn"' in content
         assert 'id="crop-preview"' in content
         assert 'id="crop-zones"' in content
+        assert 'id="commentMarkdownTab"' in content
+        assert 'id="commentPreviewTab"' in content
+        assert 'id="reasonMarkdownTab"' in content
+        assert 'id="reasonPreviewTab"' in content
+        assert "DOMPurify.sanitize(html)" in content
         assert "/api/corrections/${row.id}/crop" in content
         assert "/api/copies/${currentCopy}/pdf" in content
 

@@ -150,6 +150,17 @@
         background-color: transparent;
     }
 
+    .llm-markdown-tabs {
+        display: flex;
+        gap: 4px;
+    }
+
+    .llm-markdown-editor {
+        min-height: 120px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        resize: vertical;
+    }
+
     .question-markdown {
         margin-top: 0.35rem;
     }
@@ -183,6 +194,7 @@
 </style>
 </style>
 <script src="/cdn/marked.min.js"></script>
+<script src="/cdn/purify.min.js"></script>
 <script>
     window.MathJax = {
         tex: {
@@ -275,13 +287,27 @@
 
             <!-- 2. Commentaire -->
             <div class="mb-3">
-                <label class="form-label fw-bold">Commentaire</label>
-                <textarea id="field-commentaire" class="form-control form-control-sm" rows="2"></textarea>
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                    <label class="form-label fw-bold mb-0">Commentaire</label>
+                    <div class="llm-markdown-tabs" role="tablist" aria-label="Vue du commentaire">
+                        <button type="button" class="btn btn-sm btn-outline-secondary active" id="commentMarkdownTab" role="tab" aria-selected="true">Markdown</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="commentPreviewTab" role="tab" aria-selected="false">Aperçu</button>
+                    </div>
+                </div>
+                <textarea id="field-commentaire" class="form-control form-control-sm llm-markdown-editor" rows="3"></textarea>
+                <div id="commentPreview" class="markdown-preview d-none"></div>
             </div>
 
             <!-- 3. Raisonnement LLM (Read-only) -->
             <div class="mb-3">
-                <label class="form-label fw-bold">Raisonnement LLM</label>
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                    <label class="form-label fw-bold mb-0">Raisonnement LLM</label>
+                    <div class="llm-markdown-tabs" role="tablist" aria-label="Vue du raisonnement">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="reasonMarkdownTab" role="tab" aria-selected="false">Markdown</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary active" id="reasonPreviewTab" role="tab" aria-selected="true">Aperçu</button>
+                    </div>
+                </div>
+                <textarea id="field-raisonnement-code" class="form-control form-control-sm llm-markdown-editor d-none" rows="4" readonly spellcheck="false"></textarea>
                 <div id="field-raisonnement" class="markdown-preview" aria-readonly="true"></div>
             </div>
 
@@ -353,6 +379,8 @@
     const fRedaction = document.getElementById('field-redaction');
     const fCommentaire = document.getElementById('field-commentaire');
     const fRaisonnement = document.getElementById('field-raisonnement');
+    const fRaisonnementCode = document.getElementById('field-raisonnement-code');
+    const commentPreview = document.getElementById('commentPreview');
     const fReponse = document.getElementById('field-reponse');
     const qDetails = document.getElementById('question-details');
     const noteLabel = document.getElementById('note-label');
@@ -373,10 +401,38 @@
     const USE_DB = true; // Changer à false pour revenir au CSV
 
     function renderMarkdown(target, text) {
-        target.innerHTML = marked.parse(text || '', { breaks: true });
+        const html = marked.parse(text || '', { breaks: true });
+        target.innerHTML = window.DOMPurify
+            ? DOMPurify.sanitize(html)
+            : '';
         if (window.MathJax && window.MathJax.typesetPromise) {
             window.MathJax.typesetPromise([target]).catch(error => console.error(error));
         }
+    }
+
+    function setCommentMarkdownView(view) {
+        const markdownActive = view === 'markdown';
+        document.getElementById('field-commentaire').classList.toggle('d-none', !markdownActive);
+        document.getElementById('commentPreview').classList.toggle('d-none', markdownActive);
+        const markdownTab = document.getElementById('commentMarkdownTab');
+        const previewTab = document.getElementById('commentPreviewTab');
+        markdownTab.classList.toggle('active', markdownActive);
+        previewTab.classList.toggle('active', !markdownActive);
+        markdownTab.setAttribute('aria-selected', String(markdownActive));
+        previewTab.setAttribute('aria-selected', String(!markdownActive));
+        if (!markdownActive) renderMarkdown(commentPreview, fCommentaire.value);
+    }
+
+    function setReasonMarkdownView(view) {
+        const markdownActive = view === 'markdown';
+        document.getElementById('field-raisonnement-code').classList.toggle('d-none', !markdownActive);
+        document.getElementById('field-raisonnement').classList.toggle('d-none', markdownActive);
+        const markdownTab = document.getElementById('reasonMarkdownTab');
+        const previewTab = document.getElementById('reasonPreviewTab');
+        markdownTab.classList.toggle('active', markdownActive);
+        previewTab.classList.toggle('active', !markdownActive);
+        markdownTab.setAttribute('aria-selected', String(markdownActive));
+        previewTab.setAttribute('aria-selected', String(!markdownActive));
     }
 
     // Init
@@ -388,6 +444,17 @@
         prevCopyBtn.addEventListener('click', () => navigateCopy(-1));
         nextCopyBtn.addEventListener('click', () => navigateCopy(1));
         questionSelect.addEventListener('change', updateFormFromSelection);
+        document.getElementById('commentMarkdownTab').addEventListener('click', () => setCommentMarkdownView('markdown'));
+        document.getElementById('commentPreviewTab').addEventListener('click', () => setCommentMarkdownView('preview'));
+        document.getElementById('reasonMarkdownTab').addEventListener('click', () => setReasonMarkdownView('markdown'));
+        document.getElementById('reasonPreviewTab').addEventListener('click', () => setReasonMarkdownView('preview'));
+        fCommentaire.addEventListener('input', () => {
+            if (!document.getElementById('commentPreview').classList.contains('d-none')) {
+                renderMarkdown(commentPreview, fCommentaire.value);
+            }
+        });
+        setCommentMarkdownView('markdown');
+        setReasonMarkdownView('preview');
 
         // Listen for form changes to update local state immediately
         [fNote, fBonnes, fMauvaises, fRedaction, fCommentaire, fReponse].forEach(el => {
@@ -531,6 +598,7 @@
         fReponse.value = "";
         fCommentaire.value = "";
         fRaisonnement.innerHTML = "";
+        fRaisonnementCode.value = "";
         fNote.value = "";
         fNote.min = "0";
         fNote.removeAttribute("max");
@@ -776,7 +844,9 @@
         fNote.value = row['note'] || "";
         fCommentaire.value = row['commentaires eventuels du correcteur'] || "";
         fReponse.value = row['reponses etudiant'] || "";
-        renderMarkdown(fRaisonnement, row['raisonnement_llm'] || "");
+        fRaisonnementCode.value = row['raisonnement_llm'] || "";
+        renderMarkdown(fRaisonnement, fRaisonnementCode.value);
+        renderMarkdown(commentPreview, fCommentaire.value);
 
         if (isQCM) {
             fBonnes.value = row['nbre de bonnes reponses si QCM'] || "";
