@@ -290,12 +290,12 @@
                 <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
                     <label class="form-label fw-bold mb-0">Commentaire</label>
                     <div class="llm-markdown-tabs" role="tablist" aria-label="Vue du commentaire">
-                        <button type="button" class="btn btn-sm btn-outline-secondary active" id="commentMarkdownTab" role="tab" aria-selected="true">Markdown</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary" id="commentPreviewTab" role="tab" aria-selected="false">Aperçu</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="commentMarkdownTab" role="tab" aria-selected="false">Markdown</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary active" id="commentPreviewTab" role="tab" aria-selected="true">Aperçu</button>
                     </div>
                 </div>
-                <textarea id="field-commentaire" class="form-control form-control-sm llm-markdown-editor" rows="3"></textarea>
-                <div id="commentPreview" class="markdown-preview d-none"></div>
+                <textarea id="field-commentaire" class="form-control form-control-sm llm-markdown-editor d-none" rows="3"></textarea>
+                <div id="commentPreview" class="markdown-preview"></div>
             </div>
 
             <!-- 3. Raisonnement LLM (Read-only) -->
@@ -453,7 +453,7 @@
                 renderMarkdown(commentPreview, fCommentaire.value);
             }
         });
-        setCommentMarkdownView('markdown');
+        setCommentMarkdownView('preview');
         setReasonMarkdownView('preview');
 
         // Listen for form changes to update local state immediately
