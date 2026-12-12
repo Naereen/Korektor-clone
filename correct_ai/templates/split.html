@@ -4,7 +4,7 @@
 <style>
     .grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
         gap: 20px;
     }
 
@@ -38,7 +38,7 @@
     .preview {
         position: relative;
         line-height: 0;
-        cursor: ns-resize;
+        cursor: default;
     }
 
     .cut-line {
@@ -78,6 +78,24 @@
                 rgba(220, 53, 69, 0.18) 5px
             );
         border-right: 1px solid rgba(220, 53, 69, 0.45);
+        border-bottom: 1px solid rgba(220, 53, 69, 0.45);
+        pointer-events: none;
+        z-index: 1;
+    }
+
+    .anonymisation-corner-right {
+        position: absolute;
+        top: 0;
+        right: 0;
+        background:
+            repeating-linear-gradient(
+                135deg,
+                rgba(220, 53, 69, 0.08),
+                rgba(220, 53, 69, 0.08) 3px,
+                rgba(220, 53, 69, 0.18) 3px,
+                rgba(220, 53, 69, 0.18) 5px
+            );
+        border-left: 1px solid rgba(220, 53, 69, 0.45);
         border-bottom: 1px solid rgba(220, 53, 69, 0.45);
         pointer-events: none;
         z-index: 1;
@@ -279,7 +297,11 @@
             if (rightWidth > 0) {
                 const right = document.createElement('div');
                 right.className = 'vertical-margin-line';
-                right.style.cssText = `position:absolute;top:0;bottom:0;width:3px;background:#dc3545;left:${Math.max(0, 100 - (rightWidth / imageWidth) * 100)}%;z-index:2;pointer-events:none;`;
+                right.style.cssText = `position:absolute;top:0;bottom:0;width:3px;background:#dc3545;left:${Math.max(0, 100 - (rightWidth / imageWidth) * 100)}%;z-index:3;`;
+                right.setAttribute('role', 'slider');
+                right.setAttribute('aria-label', 'Largeur de la marge verticale droite');
+                right.tabIndex = 0;
+                right.onpointerdown = event => dragRightMargin(event, index);
                 preview.appendChild(right);
             }
             preview.querySelectorAll('.anonymisation-corner').forEach(corner => corner.remove());
@@ -291,6 +313,16 @@
                 corner.style.width = `${Math.min(100, (leftWidth / imageWidth) * 100)}%`;
                 corner.style.height = `${Math.min(100, (bannerHeight / imageHeight) * 100)}%`;
                 preview.appendChild(corner);
+            }
+            preview.querySelectorAll('.anonymisation-corner-right').forEach(corner => corner.remove());
+            if (rightWidth > 0) {
+                const imageHeight = image.naturalHeight || fallbackPageHeight;
+                const bannerHeight = card.banner_height || Math.round(imageHeight * headerRatio);
+                const cornerRight = document.createElement('div');
+                cornerRight.className = 'anonymisation-corner-right';
+                cornerRight.style.width = `${Math.min(100, (rightWidth / imageWidth) * 100)}%`;
+                cornerRight.style.height = `${Math.min(100, (bannerHeight / imageHeight) * 100)}%`;
+                preview.appendChild(cornerRight);
             }
         });
     }
@@ -350,8 +382,7 @@
     }
 
     function resetRightMarginWidth(index) {
-        const image = document.querySelector(`#card-${index} .card-img`);
-        setRightMarginWidth(index, (image.naturalWidth || fallbackPageWidth) * rightMarginRatio, false);
+        setRightMarginWidth(index, 1, false);
     }
 
     function dragLeftMargin(event, index) {
@@ -367,11 +398,25 @@
         const stop = () => {
             document.removeEventListener('pointermove', move);
             document.removeEventListener('pointerup', stop);
-            const ratio = cardsData[index].left_margin_width / (image.naturalWidth || fallbackPageWidth);
-            leftMarginRatio = Math.max(0, Math.min(0.5, ratio));
-            document.getElementById('left-margin-ratio').value = Math.round(leftMarginRatio * 100);
-            document.getElementById('left-margin-ratio-value').innerText =
-                `${Math.round(leftMarginRatio * 100)} %`;
+            persistHeaderRatio();
+        };
+        document.addEventListener('pointermove', move);
+        document.addEventListener('pointerup', stop, { once: true });
+    }
+
+    function dragRightMargin(event, index) {
+        event.preventDefault();
+        event.stopPropagation();
+        const preview = document.querySelector(`#card-${index} .preview`);
+        const image = preview.querySelector('.card-img');
+        const move = (moveEvent) => {
+            const bounds = image.getBoundingClientRect();
+            const width = (bounds.right - moveEvent.clientX) * (image.naturalWidth || fallbackPageWidth) / bounds.width;
+            setRightMarginWidth(index, width);
+        };
+        const stop = () => {
+            document.removeEventListener('pointermove', move);
+            document.removeEventListener('pointerup', stop);
             persistHeaderRatio();
         };
         document.addEventListener('pointermove', move);
@@ -444,7 +489,7 @@
                 banner_custom: false,
                 left_margin_width: Math.round(fallbackPageWidth * leftMarginRatio),
                 left_margin_custom: false,
-                right_margin_width: Math.round(fallbackPageWidth * rightMarginRatio),
+                right_margin_width: 1,
                 right_margin_custom: false
             });
 
@@ -475,7 +520,7 @@
                             <label class="small mb-0" for="left-margin-width-${i}">Marge gauche</label>
                             <input id="left-margin-width-${i}" class="form-control form-control-sm left-margin-width" type="number" min="0" step="1" value="0" onchange="setLeftMarginWidth(${i}, this.value)">
                             <span class="small">px</span>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="resetLeftMarginWidth(${i})">Reset gauche</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="resetLeftMarginWidth(${i})">Réinitialiser verticale</button>
                         </div>
                         <div class="left-margin-state mt-1 small text-muted" aria-live="polite"></div>
                         <div class="banner-state mt-1" aria-live="polite"></div>
@@ -540,6 +585,7 @@
                         banner_height: card.banner_height,
                         left_margin_width: card.left_margin_width,
                         left_margin_ratio: leftMarginRatio,
+                        right_margin_width: card.right_margin_width,
                         right_margin_ratio: rightMarginRatio
                     };
                 }

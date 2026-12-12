@@ -1762,17 +1762,22 @@ def split_process():
                         right_margin_ratio = float(copy_settings.get("right_margin_ratio", default_right_margin_ratio))
                         left_margin_width = copy_settings.get("left_margin_width")
                         left_margin_width = float(left_margin_width) if left_margin_width is not None else None
+                        right_margin_width = copy_settings.get("right_margin_width")
+                        right_margin_width = float(right_margin_width) if right_margin_width is not None else None
                     except (TypeError, ValueError):
                         return jsonify({"success": False, "error": f"Marge verticale invalide pour {filename}"}), 400
                     if not 0 <= left_margin_ratio <= 0.5 or not 0 <= right_margin_ratio <= 0.5:
                         return jsonify({"success": False, "error": f"Marge verticale invalide pour {filename}"}), 400
                     if left_margin_width is not None and left_margin_width < 0:
                         return jsonify({"success": False, "error": f"Marge gauche invalide pour {filename}"}), 400
+                    if right_margin_width is not None and right_margin_width < 0:
+                        return jsonify({"success": False, "error": f"Marge droite invalide pour {filename}"}), 400
                 else:
                     banner_height = None
                     left_margin_ratio = default_left_margin_ratio
                     right_margin_ratio = default_right_margin_ratio
                     left_margin_width = None
+                    right_margin_width = None
 
                 # Range
                 if segments:
@@ -1811,9 +1816,14 @@ def split_process():
                         left_shape.draw_rect(left_rect)
                         left_shape.finish(color=(1, 1, 1), fill=(1, 1, 1))
                         left_shape.commit()
-                    if right_margin_ratio > 0:
+                    right_width = (
+                        right_margin_width
+                        if right_margin_width is not None
+                        else rect.width * right_margin_ratio
+                    )
+                    if right_width > 0:
                         right_rect = pymupdf.Rect(
-                            rect.width * (1 - right_margin_ratio), 0, rect.width, rect.height
+                            max(0, rect.width - right_width), 0, rect.width, rect.height
                         )
                         right_shape = segment_first_page.new_shape()
                         right_shape.draw_rect(right_rect)

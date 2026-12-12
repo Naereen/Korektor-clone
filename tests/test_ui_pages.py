@@ -231,7 +231,12 @@ def test_split_page_exposes_vertical_anonymisation_margins(client, monkeypatch):
     assert 'value="8"' in content
     assert 'id="header-ratio-value">32 %</strong>' in content
     assert "dragLeftMargin" in content
+    assert "dragRightMargin" in content
+    assert "setRightMarginWidth(index, 1, false)" in content
     assert "anonymisation-corner" in content
+    assert "grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));" in content
+    assert "cursor: default;" in content
+    assert "anonymisation-corner-right" in content
     assert "Réinitialiser verticale" in content
     assert "position: sticky;" in content
     assert ".left-margin-state.text-danger" in content
