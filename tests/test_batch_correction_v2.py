@@ -20,6 +20,7 @@ sys.path.insert(0, PROJECT_ROOT)
 sys.path.insert(0, os.path.join(PROJECT_ROOT, "correct_ai"))
 
 from correct_ai.batch_correction_v2 import (
+    CopyCorrectionStatus,
     _ocr_text_for_page,
     _prepare_correction_data,
     _valid_bounding_boxes,
@@ -319,6 +320,97 @@ def test_unusable_llm_response_does_not_mark_copy_corrected(test_db_with_full_da
     assert not correct_copy_incremental(1, "ILAAS_OSS", db, project_dir)
     assert len(attempts) == 2
     assert db.execute("SELECT COUNT(*) FROM corrections WHERE copie_id = 1").fetchone()[0] == 0
+
+
+def test_correct_copy_returns_ignored_for_existing_corrections(test_db_with_full_data):
+    db, project_dir = test_db_with_full_data
+    bareme_ids = [
+        row[0] for row in db.execute("SELECT id FROM bareme").fetchall()
+    ]
+    db.executemany(
+        "INSERT INTO corrections (copie_id, bareme_id, reponse_etudiant) "
+        "VALUES (?, ?, ?)",
+        [(1, bareme_id, "déjà corrigée") for bareme_id in bareme_ids],
+    )
+    db.commit()
+
+    status = correct_copy_incremental(1, "ILAAS_OSS", db, project_dir)
+
+    assert status is CopyCorrectionStatus.IGNORED
+
+
+def test_correct_copy_returns_no_response_for_empty_llm_answer(
+    test_db_with_full_data, monkeypatch
+):
+    db, project_dir = test_db_with_full_data
+    from correct_ai import llm_providers
+
+    monkeypatch.setattr(llm_providers, "ask_llm_with_pdf", lambda **kwargs: "")
+    monkeypatch.setattr("correct_ai.batch_correction_v2.time.sleep", lambda _: None)
+
+    status = correct_copy_incremental(1, "ILAAS_OSS", db, project_dir)
+
+    assert status is CopyCorrectionStatus.NO_RESPONSE
+
+
+def test_correct_copy_returns_network_error_after_transport_failure(
+    test_db_with_full_data, monkeypatch
+):
+    db, project_dir = test_db_with_full_data
+    from correct_ai import llm_providers
+
+    def fail_transport(**kwargs):
+        raise OSError("network unavailable")
+
+    monkeypatch.setattr(llm_providers, "ask_llm_with_pdf", fail_transport)
+    monkeypatch.setattr("correct_ai.batch_correction_v2.time.sleep", lambda _: None)
+
+    status = correct_copy_incremental(1, "ILAAS_OSS", db, project_dir)
+
+    assert status is CopyCorrectionStatus.NETWORK_ERROR
+
+
+def test_correct_copy_returns_cancelled_before_llm_call(test_db_with_full_data, monkeypatch):
+    db, project_dir = test_db_with_full_data
+    from correct_ai import llm_providers
+
+    def unexpected_call(**kwargs):
+        raise AssertionError("LLM should not be called")
+
+    monkeypatch.setattr(llm_providers, "ask_llm_with_pdf", unexpected_call)
+
+    status = correct_copy_incremental(
+        1,
+        "ILAAS_OSS",
+        db,
+        project_dir,
+        stop_callback=lambda: True,
+    )
+
+    assert status is CopyCorrectionStatus.CANCELLED
+
+
+def test_correct_copy_returns_incomplete_for_partial_rubric(
+    test_db_with_full_data, monkeypatch
+):
+    db, project_dir = test_db_with_full_data
+    from correct_ai import llm_providers
+
+    first_question = db.execute("SELECT question FROM bareme ORDER BY id LIMIT 1").fetchone()[0]
+    response = json.dumps(
+        {
+            first_question: {
+                "note": 1.0,
+                "commentaire": "Réponse partielle",
+                "reponse_etudiant": "A",
+            }
+        }
+    )
+    monkeypatch.setattr(llm_providers, "ask_llm_with_pdf", lambda **kwargs: response)
+
+    status = correct_copy_incremental(1, "ILAAS_OSS", db, project_dir)
+
+    assert status is CopyCorrectionStatus.INCOMPLETE
 
 
 def test_missing_pdf_preserves_valid_boxes(tmp_path):

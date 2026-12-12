@@ -968,16 +968,9 @@ def correct_copy_incremental_mock(
         if saved_count == 0:
             logger.warning("Copie mockée %s sans réponse exploitable", copy_id)
             return CopyCorrectionStatus.NO_RESPONSE
-        if saved_count < len(bareme):
-            logger.warning(
-                "Copie mockée %s incomplète (%s/%s)",
-                copy_id,
-                saved_count,
-                len(bareme),
-            )
-            return CopyCorrectionStatus.INCOMPLETE
-
-        logger.info(f"✅ Copie {copy_id} corrigée avec succès (mock, {saved_count} corrections)")
+        logger.info(
+            f"✅ Copie {copy_id} corrigée avec succès (mock, {saved_count} corrections)"
+        )
         return CopyCorrectionStatus.SUCCESS
 
     except Exception as e:
