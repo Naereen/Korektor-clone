@@ -292,6 +292,20 @@ def test_batch_console_timestamps_prints_and_app_logs(monkeypatch):
     assert app_module.app.logger.handlers == original_handlers
 
 
+def test_forced_correction_backup_precedes_delete():
+    """A forced correction must create a /tmp SQLite backup before deleting rows."""
+    app_path = app_module.__file__
+    content = open(app_path, "r", encoding="utf-8").read()
+
+    backup_position = content.index("database.backup_db(db, backup_path)")
+    delete_position = content.index(
+        '"DELETE FROM corrections WHERE copie_id = ?"'
+    )
+    assert backup_position < delete_position
+    assert 'dir=tempfile.gettempdir()' in content
+    assert 'suffix=".db"' in content
+
+
 def test_batch_stop_message_is_timestamped():
     """Stop requests should have the same console prefix as worker messages."""
     job = app_module.BatchJob()

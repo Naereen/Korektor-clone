@@ -215,11 +215,11 @@
         <div class="d-flex align-items-center gap-3">
             <h5 class="mb-0">Validateur</h5>
             <div class="d-flex align-items-center gap-1">
-                <button id="prev-copy-btn" class="btn btn-outline-secondary btn-sm" title="Copie précédente" aria-label="Copie précédente" disabled>◀</button>
+                <button id="prev-copy-btn" class="btn btn-outline-secondary btn-sm" title="Copie précédente (Z)" aria-label="Copie précédente" disabled>◀</button>
                 <select id="copy-select" class="form-select form-select-sm" style="width: 200px;">
                     <option value="">Chargement...</option>
                 </select>
-                <button id="next-copy-btn" class="btn btn-outline-secondary btn-sm" title="Copie suivante" aria-label="Copie suivante" disabled>▶</button>
+                <button id="next-copy-btn" class="btn btn-outline-secondary btn-sm" title="Copie suivante (S)" aria-label="Copie suivante" disabled>▶</button>
             </div>
         </div>
         <div class="student-summary" aria-live="polite">
@@ -254,13 +254,13 @@
 
             <!-- Question Selector Row -->
             <div class="question-navigation d-flex align-items-center mb-3 p-2 bg-light border rounded">
-                <button id="prev-question-btn" class="btn btn-outline-secondary btn-sm me-2" title="Question précédente"
+                <button id="prev-question-btn" class="btn btn-outline-secondary btn-sm me-2" title="Question précédente (Q)"
                     disabled>◀</button>
                 <label for="question-select" class="fw-bold me-2 flex-grow-1">Question</label>
                 <select id="question-select" class="form-select form-select-sm flex-grow-1" disabled>
                     <option value="">Sélectionner d'abord une copie</option>
                 </select>
-                <button id="next-question-btn" class="btn btn-outline-secondary btn-sm ms-2" title="Question suivante"
+                <button id="next-question-btn" class="btn btn-outline-secondary btn-sm ms-2" title="Question suivante (D)"
                     disabled>▶</button>
             </div>
 
@@ -359,6 +359,8 @@
     let currentCorrectionData = []; // Array of objects
     let currentBareme = []; // Array of objects
     let currentCopyInfo = null;
+    let retainedQuestionId = null;
+    let retainedQuestionIndex = -1;
 
     const copySelect = document.getElementById('copy-select');
     const prevCopyBtn = document.getElementById('prev-copy-btn');
@@ -466,6 +468,32 @@
         finishBtn.addEventListener('click', finishValidation);
         prevQuestionBtn.addEventListener('click', () => navigateQuestion(-1));
         nextQuestionBtn.addEventListener('click', () => navigateQuestion(1));
+
+        document.addEventListener('keydown', event => {
+            if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+
+            const target = event.target;
+            if (target instanceof Element && (
+                target.closest('textarea, input, select') ||
+                target.isContentEditable ||
+                target.closest('[role="textbox"]')
+            )) return;
+
+            const key = event.key.toLowerCase();
+            if (key === 'z') {
+                event.preventDefault();
+                navigateCopy(-1);
+            } else if (key === 's') {
+                event.preventDefault();
+                navigateCopy(1);
+            } else if (key === 'q') {
+                event.preventDefault();
+                navigateQuestion(-1);
+            } else if (key === 'd') {
+                event.preventDefault();
+                navigateQuestion(1);
+            }
+        });
     });
 
     function navigateCopy(delta) {
@@ -577,7 +605,7 @@
         currentCorrectionData = await corRes.json();
 
         // Populate Questions
-        populateQuestionsMap();
+        populateQuestionsMap(retainedQuestionId, retainedQuestionIndex);
         updateStudentSummary();
         questionSelect.disabled = false;
 
@@ -592,6 +620,8 @@
         studentPdfBtn.disabled = true;
         showCropPreview(null);
         currentCopyInfo = null;
+        retainedQuestionId = null;
+        retainedQuestionIndex = -1;
         pdfViewer.src = "";
         questionSelect.innerHTML = '<option value="">Sélectionner une copie d\'abord</option>';
         questionSelect.disabled = true;
@@ -643,7 +673,7 @@
         studentProgressBar.setAttribute('aria-valuenow', percentage.toFixed(0));
     }
 
-    function populateQuestionsMap() {
+    function populateQuestionsMap(preferredQuestionId = retainedQuestionId, preferredQuestionIndex = retainedQuestionIndex) {
         // Merge bareme info with correction data to build the dropdown
         questionSelect.innerHTML = "";
 
@@ -660,9 +690,17 @@
             questionSelect.appendChild(opt);
         });
 
-        // Select first by default if exists
+        // Preserve the selected question position when changing copies.
         if (currentBareme.length > 0) {
-            questionSelect.value = currentBareme[0].question;
+            let targetIndex = preferredQuestionId
+                ? [...questionSelect.options].findIndex(option => option.value === preferredQuestionId)
+                : -1;
+            if (targetIndex < 0) {
+                targetIndex = preferredQuestionIndex >= 0
+                    ? Math.min(preferredQuestionIndex, questionSelect.options.length - 1)
+                    : 0;
+            }
+            questionSelect.selectedIndex = targetIndex;
             updateFormFromSelection();
         }
     }
@@ -817,6 +855,8 @@
 
     function updateFormFromSelection() {
         const qId = questionSelect.value;
+        retainedQuestionId = qId || null;
+        retainedQuestionIndex = questionSelect.selectedIndex;
         updateNavButtons(); // Update buttons state
         if (!qId) return;
 

@@ -203,13 +203,19 @@ set_default_provider(config.inference_provider)
 # Flask is created once at import time so tests can use the same route table
 # through ``app.test_client()`` without starting a development server.
 app = Flask(__name__, template_folder="templates", static_folder="static")
+
+# https://flask.palletsprojects.com/en/stable/config/
+app.config["TEMPLATES_AUTO_RELOAD"] = True
+
 if not app.logger.handlers:
     app.logger.addHandler(logging.StreamHandler())
 app.logger.propagate = False
+
 for handler in app.logger.handlers:
     handler.setFormatter(
         logging.Formatter("[%(asctime)s] %(levelname)s in %(module)s: %(message)s", "%Y-%m-%d %H:%M:%S")
     )
+
 with closing(get_db(config.project_dir)) as startup_db:
     database.init_db(startup_db)
 
@@ -1030,6 +1036,15 @@ class BatchJob:
         self._batch_elapsed_seconds = None
         self.completed_copies = 0
         self.total_copies = 0
+        self.copy_results = []
+        self.results = {
+            "success": 0,
+            "incomplete": 0,
+            "no_response": 0,
+            "network_error": 0,
+            "ignored": 0,
+            "cancelled": 0,
+        }
         self._log_line_start = True
 
     def append_log(self, text):
@@ -1058,11 +1073,23 @@ class BatchJob:
         remaining_copies = self.total_copies - self.completed_copies
         return max(0, int(elapsed / self.completed_copies * remaining_copies))
 
-    def copy_completed(self, count):
-        """Record one attempted copy and update the visible batch progress."""
+    def copy_completed(self, count, status=None, copy_id=None):
+        """Record one processed copy and update progress plus status counts."""
         self.completed_copies = count
         if self.total_copies:
             self.progress = int((count / self.total_copies) * 100)
+        if status is not None:
+            normalize_status = getattr(
+                batch_correction_v2,
+                "normalize_copy_correction_status",
+                None,
+            )
+            status = normalize_status(status) if normalize_status else status
+            status_value = getattr(status, "value", str(status))
+            if status_value not in self.results:
+                status_value = "no_response"
+            self.results[status_value] += 1
+            self.copy_results.append({"copy_id": copy_id, "status": status_value})
 
     def inference_started(self):
         self._inference_started_at = time.time()
@@ -1097,6 +1124,15 @@ class BatchJob:
         self._batch_elapsed_seconds = 0
         self.completed_copies = 0
         self.total_copies = end - start + 1
+        self.copy_results = []
+        self.results = {
+            "success": 0,
+            "incomplete": 0,
+            "no_response": 0,
+            "network_error": 0,
+            "ignored": 0,
+            "cancelled": 0,
+        }
 
         def run_wrapper():
             """Execute the selected batch while capturing output for polling."""
@@ -1264,6 +1300,9 @@ class BatchJob:
                             from llm_providers import get_provider
 
                             provider = get_provider()
+                            bareme_count = db.execute(
+                                "SELECT COUNT(*) FROM bareme"
+                            ).fetchone()[0]
 
                             for i in range(start, end + 1):
                                 if self.stop_requested:
@@ -1278,7 +1317,7 @@ class BatchJob:
 
                                 if existing_count > 0 and not force:
                                     print(
-                                        f"⏭️  Copie {i} a déjà {existing_count}/26 corrections, passage à la suivante (utilise force=True pour écraser)"
+                                        f"⏭️  Copie {i} a déjà {existing_count}/{bareme_count} corrections, passage à la suivante (utilise force=True pour écraser)"
                                     )
                                     count += 1
                                     self.copy_completed(count)
@@ -1289,6 +1328,32 @@ class BatchJob:
 
                                 # Si force=True, supprimer les corrections existantes de cette copie
                                 if force and existing_count > 0:
+                                    backup_fd, backup_path = tempfile.mkstemp(
+                                        prefix=f"korektor-copie-{i}-",
+                                        suffix=".db",
+                                        dir=tempfile.gettempdir(),
+                                    )
+                                    os.close(backup_fd)
+                                    try:
+                                        database.backup_db(db, backup_path)
+                                        if not os.path.isfile(backup_path) or os.path.getsize(backup_path) <= 0:
+                                            raise sqlite3.DatabaseError(
+                                                "Le fichier de sauvegarde est absent ou vide"
+                                            )
+                                    except (OSError, sqlite3.Error) as backup_error:
+                                        try:
+                                            os.unlink(backup_path)
+                                        except FileNotFoundError:
+                                            pass
+                                        raise RuntimeError(
+                                            f"Impossible de sauvegarder la base avant "
+                                            f"la suppression des corrections de la copie {i}: "
+                                            f"{backup_error}"
+                                        ) from backup_error
+
+                                    print(
+                                        f"🛡️ Sauvegarde de la base créée avant suppression : {backup_path}"
+                                    )
                                     db.execute(
                                         "DELETE FROM corrections WHERE copie_id = ?",
                                         [i],
@@ -3499,4 +3564,5 @@ def api_bilan_stats():
 if __name__ == "__main__":
     PORT = 5000
     print(f"CorrectAI running on http://127.0.0.1:{PORT}")
-    app.run(debug=True, host="0.0.0.0", port=PORT)
+    # app.run(debug=True, host="0.0.0.0", port=PORT)
+    app.run(debug=False, host="127.0.0.1", port=PORT)

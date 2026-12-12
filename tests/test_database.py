@@ -22,6 +22,28 @@ def get_db_path(test_dir):
     return os.path.join(test_dir, "korektor.db")
 
 
+def test_backup_db_uses_sqlite_backup_api(tmp_path):
+    """A backup captures committed data and remains usable as a SQLite database."""
+    from correct_ai.database import backup_db
+
+    source = sqlite3.connect(tmp_path / "source.db")
+    source.execute("CREATE TABLE example (value TEXT)")
+    source.execute("INSERT INTO example VALUES ('avant-suppression')")
+    source.commit()
+
+    backup_path = tmp_path / "backup.db"
+    backup_db(source, backup_path)
+
+    source.execute("DELETE FROM example")
+    source.commit()
+
+    with sqlite3.connect(backup_path) as restored:
+        value = restored.execute("SELECT value FROM example").fetchone()[0]
+
+    assert value == "avant-suppression"
+    source.close()
+
+
 # =============================================================================
 # Fixtures spécifiques à la base de données
 # =============================================================================

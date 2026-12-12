@@ -178,6 +178,30 @@ class TestVerifyCorrectionPage:
         assert "prevCopyBtn.disabled = index <= 1" in content
         assert "nextCopyBtn.disabled = index < 1 || index >= lastIndex" in content
 
+    def test_verify_keyboard_navigation_and_titles(self, client):
+        content = client.get("/verify").get_data(as_text=True)
+
+        assert 'title="Copie précédente (Z)"' in content
+        assert 'title="Copie suivante (S)"' in content
+        assert 'title="Question précédente (Q)"' in content
+        assert 'title="Question suivante (D)"' in content
+        assert "document.addEventListener('keydown'" in content
+        assert "target.closest('textarea, input, select')" in content
+        assert "navigateCopy(-1)" in content
+        assert "navigateCopy(1)" in content
+        assert "navigateQuestion(-1)" in content
+        assert "navigateQuestion(1)" in content
+
+    def test_copy_change_preserves_question_position(self, client):
+        content = client.get("/verify").get_data(as_text=True)
+
+        assert "let retainedQuestionId = null;" in content
+        assert "let retainedQuestionIndex = -1;" in content
+        assert "populateQuestionsMap(retainedQuestionId, retainedQuestionIndex);" in content
+        assert "function populateQuestionsMap(preferredQuestionId = retainedQuestionId, preferredQuestionIndex = retainedQuestionIndex)" in content
+        assert "[...questionSelect.options].findIndex(option => option.value === preferredQuestionId)" in content
+        assert "Math.min(preferredQuestionIndex, questionSelect.options.length - 1)" in content
+
     def test_displays_llm_time_near_student(self, client):
         content = client.get("/verify").get_data(as_text=True)
         assert 'id="correction-built-at"' in content

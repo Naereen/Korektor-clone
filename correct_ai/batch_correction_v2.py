@@ -23,11 +23,13 @@ import sqlite3
 import sys
 import tempfile
 import time
+from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Union
 
 import json_repair
 import pymupdf
+import requests
 from PIL import Image
 
 from correct_ai.image_processing import (
@@ -87,6 +89,100 @@ CORRECTION_SYSTEM_PROMPT = (
     "pour chaque page, dans l'ordre. Utilise une liste vide si la localisation n'est "
     "pas fiable."
 )
+
+
+class CopyCorrectionStatus(str, Enum):
+    """Verdicts publics pour une copie traitée par le lot de correction."""
+
+    SUCCESS = "success"
+    INCOMPLETE = "incomplete"
+    NO_RESPONSE = "no_response"
+    NETWORK_ERROR = "network_error"
+    IGNORED = "ignored"
+    CANCELLED = "cancelled"
+
+    def __bool__(self) -> bool:
+        """Preserve the legacy truthy API only for a fully successful copy."""
+        return self is CopyCorrectionStatus.SUCCESS
+
+    def __str__(self) -> str:
+        return self.value
+
+
+CorrectionStatus = CopyCorrectionStatus
+CopyCorrectionResult = CopyCorrectionStatus
+
+COPY_SUCCESS = CopyCorrectionStatus.SUCCESS
+COPY_INCOMPLETE = CopyCorrectionStatus.INCOMPLETE
+COPY_NO_RESPONSE = CopyCorrectionStatus.NO_RESPONSE
+COPY_NETWORK_ERROR = CopyCorrectionStatus.NETWORK_ERROR
+COPY_IGNORED = CopyCorrectionStatus.IGNORED
+COPY_CANCELLED = CopyCorrectionStatus.CANCELLED
+
+
+def normalize_copy_correction_status(value: Any) -> CopyCorrectionStatus:
+    """Convert legacy booleans and external status strings into a verdict."""
+    if isinstance(value, CopyCorrectionStatus):
+        return value
+    if isinstance(value, dict):
+        value = value.get("status")
+    if hasattr(value, "status"):
+        value = getattr(value, "status")
+    if isinstance(value, bool):
+        return CopyCorrectionStatus.SUCCESS if value else CopyCorrectionStatus.NO_RESPONSE
+    if isinstance(value, str):
+        try:
+            return CopyCorrectionStatus(value)
+        except ValueError:
+            aliases = {
+                "succeeded": "success",
+                "successful": "success",
+                "réussie": "success",
+                "reussie": "success",
+                "copie réussie": "success",
+                "partielle": "incomplete",
+                "incomplète": "incomplete",
+                "sans réponse": "no_response",
+                "sans_reponse": "no_response",
+                "erreur réseau": "network_error",
+                "erreur_reseau": "network_error",
+                "ignoree": "ignored",
+                "ignorée": "ignored",
+                "annulee": "cancelled",
+                "annulée": "cancelled",
+            }
+            normalized = aliases.get(value.lower(), value.lower())
+            try:
+                return CopyCorrectionStatus(normalized)
+            except ValueError:
+                return CopyCorrectionStatus.NO_RESPONSE
+    return CopyCorrectionStatus.NO_RESPONSE
+
+
+def _is_network_error(error: BaseException) -> bool:
+    """Identify transport failures without exposing provider internals."""
+    if isinstance(error, (requests.RequestException, OSError, TimeoutError)):
+        return True
+    response = getattr(error, "response", None)
+    if response is not None:
+        return True
+    text = str(error).lower()
+    return any(
+        marker in text
+        for marker in (
+            "network",
+            "réseau",
+            "reseau",
+            "connection",
+            "connexion",
+            "timeout",
+            "timed out",
+            "dns",
+            "http 5",
+            "status code",
+        )
+    )
+
 
 _THINK_BLOCK = re.compile(r"<think>.*?</think>", flags=re.DOTALL | re.IGNORECASE)
 _JSON_FENCE = re.compile(r"```json\s*(.*?)```", flags=re.DOTALL | re.IGNORECASE)
@@ -423,7 +519,9 @@ def correct_copy_incremental(
     project_dir: str,
     test_mode: bool = False,
     inference_callback=None,
-) -> bool:
+    stop_callback=None,
+    force: bool = False,
+) -> CopyCorrectionStatus:
     """
     Corrige une copie en mode incrémental.
 
@@ -440,12 +538,16 @@ def correct_copy_incremental(
         project_dir: Dossier du projet
 
     Returns:
-        bool: True si succès, False si échec
+        CopyCorrectionStatus: verdict unique de la copie
     """
+    if stop_callback and stop_callback():
+        logger.info("⏹️  Correction annulée pour la copie %s", copy_id)
+        return CopyCorrectionStatus.CANCELLED
+
     # 0. Vérifier si la copie est déjà corrigée
-    if has_corrections(db, copy_id):
+    if has_corrections(db, copy_id) and not force:
         logger.info(f"⏭️  Copie {copy_id} déjà corrigée, passage à la suivante")
-        return True
+        return CopyCorrectionStatus.IGNORED
 
     # Tentatives (max 2)
     for attempt in range(2):
@@ -454,6 +556,9 @@ def correct_copy_incremental(
             sujet = get_sujet(db)
             corrige = get_corrige(db)
             bareme = get_bareme(db)
+            if not bareme:
+                logger.error("❌ Copie %s ignorée : barème absent", copy_id)
+                return CopyCorrectionStatus.IGNORED
 
             # Corrections des copies précédentes pour uniformité (10 aléatoires)
             previous_corrections = get_random_previous_corrections(db, copy_id, max_count=10)
@@ -475,7 +580,7 @@ def correct_copy_incremental(
 
             if not current_copy:
                 logger.error(f"❌ Copie {copy_id} non trouvée dans la base")
-                return False
+                return CopyCorrectionStatus.IGNORED
 
             previous_corrections = _fit_previous_corrections_to_prompt(
                 sujet,
@@ -600,7 +705,7 @@ def correct_copy_incremental(
                                     time.sleep(2)
                                     continue
                                 else:
-                                    return False
+                                    return CopyCorrectionStatus.NETWORK_ERROR
                     else:
                         if attempt < 1:
                             logger.warning(
@@ -609,7 +714,18 @@ def correct_copy_incremental(
                             time.sleep(2)
                             continue
                         else:
-                            return False
+                            return CopyCorrectionStatus.NETWORK_ERROR
+
+            if stop_callback and stop_callback():
+                logger.info("⏹️  Correction annulée après la réponse pour la copie %s", copy_id)
+                return CopyCorrectionStatus.CANCELLED
+
+            if not isinstance(response, str) or not response.strip():
+                logger.warning("Copie %s sans réponse exploitable", copy_id)
+                if attempt < 1:
+                    time.sleep(2)
+                    continue
+                return CopyCorrectionStatus.NO_RESPONSE
 
             # 4. Parser et sauvegarder dans SQLite
             # DEBUG: Sauvegarder la réponse brute pour diagnostic
@@ -637,7 +753,7 @@ def correct_copy_incremental(
                     time.sleep(2)
                     continue
                 else:
-                    return False
+                    return CopyCorrectionStatus.NO_RESPONSE
 
             # 5. Sauvegarder dans la base
             # Mapper les questions du JSON vers bareme_id
@@ -652,7 +768,7 @@ def correct_copy_incremental(
                 if attempt < 1:
                     time.sleep(2)
                     continue
-                return False
+                return CopyCorrectionStatus.NO_RESPONSE
 
             saved_count = 0
             for question, data in correction_data.items():
@@ -675,10 +791,19 @@ def correct_copy_incremental(
                     save_correction(db, copy_id, bareme_id, prepared, is_prof=False)
                     saved_count += 1
 
-            logger.info(
-                f"✅ Copie {copy_id} corrigée avec succès ({saved_count} corrections sauvegardées)"
+            if saved_count >= len(bareme):
+                logger.info(
+                    f"✅ Copie {copy_id} corrigée avec succès ({saved_count} corrections sauvegardées)"
+                )
+                return CopyCorrectionStatus.SUCCESS
+
+            logger.warning(
+                "⚠️  Copie %s corrigée partiellement (%s/%s corrections)",
+                copy_id,
+                saved_count,
+                len(bareme),
             )
-            return True
+            return CopyCorrectionStatus.INCOMPLETE
 
         except Exception as e:
             if attempt < 1:
@@ -687,9 +812,11 @@ def correct_copy_incremental(
                 continue
             else:
                 logger.error(f"❌ Copie {copy_id} échouée après 2 tentatives: {e}")
-                return False
+                if _is_network_error(e):
+                    return CopyCorrectionStatus.NETWORK_ERROR
+                return CopyCorrectionStatus.NO_RESPONSE
 
-    return False
+    return CopyCorrectionStatus.NO_RESPONSE
 
 
 def correct_all_incremental(
@@ -698,7 +825,7 @@ def correct_all_incremental(
     project_dir: str,
     provider_name: str = "ILAAS_OSS",
     test_mode: bool = False,
-) -> None:
+) -> Dict[str, Any]:
     """
     Corrige toutes les copies de start à end en mode incrémental.
 
@@ -743,15 +870,28 @@ def correct_all_incremental(
     # Corriger séquentiellement
     provider = get_provider(provider_name)
 
+    status_counts = {status.value: 0 for status in CopyCorrectionStatus}
+    results: List[Dict[str, Any]] = []
+
     for copy_id in range(start, end + 1):
         # Passer test_mode directement à correct_copy_incremental
         logger.info(f"--- Début correction copie {copy_id}/{end} ---")
-        success = correct_copy_incremental(copy_id, provider, db, project_dir, test_mode=test_mode)
-        if not success:
-            logger.error(f"❌ Arrêt à la copie {copy_id}")
-            break
+        status = normalize_copy_correction_status(
+            correct_copy_incremental(
+                copy_id,
+                provider,
+                db,
+                project_dir,
+                test_mode=test_mode,
+            )
+        )
+        status_counts[status.value] += 1
+        results.append({"copy_id": copy_id, "status": status.value})
+        if status is not CopyCorrectionStatus.SUCCESS:
+            logger.warning("Copie %s: %s", copy_id, status.value)
 
     db.close()
+    return {"status_counts": status_counts, "results": results}
 
 
 def correct_copy_incremental_mock(
@@ -759,7 +899,7 @@ def correct_copy_incremental_mock(
     db: sqlite3.Connection,
     mock_response: Dict[str, Any],
     project_dir: str,
-) -> bool:
+) -> CopyCorrectionStatus:
     """
     Corrige une copie avec une réponse LLM mockée (pour les tests).
 
@@ -770,13 +910,15 @@ def correct_copy_incremental_mock(
         project_dir: Dossier du projet
 
     Returns:
-        bool: True si succès
+        CopyCorrectionStatus: verdict unique de la copie mockée
     """
     try:
         # 1. Récupérer les données
         sujet = get_sujet(db)
         corrige = get_corrige(db)
         bareme = get_bareme(db)
+        if not bareme:
+            return CopyCorrectionStatus.IGNORED
         previous_corrections = get_previous_corrections(db, copy_id)
 
         current_copy = db.execute(
@@ -788,7 +930,7 @@ def correct_copy_incremental_mock(
 
         if not current_copy:
             logger.error(f"❌ Copie {copy_id} non trouvée dans la base")
-            return False
+            return CopyCorrectionStatus.IGNORED
 
         # 2. Construire le prompt (pour vérification)
         prompt = build_incremental_prompt(
@@ -823,15 +965,27 @@ def correct_copy_incremental_mock(
                 save_correction(db, copy_id, bareme_id, prepared, is_prof=False)
                 saved_count += 1
 
+        if saved_count == 0:
+            logger.warning("Copie mockée %s sans réponse exploitable", copy_id)
+            return CopyCorrectionStatus.NO_RESPONSE
+        if saved_count < len(bareme):
+            logger.warning(
+                "Copie mockée %s incomplète (%s/%s)",
+                copy_id,
+                saved_count,
+                len(bareme),
+            )
+            return CopyCorrectionStatus.INCOMPLETE
+
         logger.info(f"✅ Copie {copy_id} corrigée avec succès (mock, {saved_count} corrections)")
-        return True
+        return CopyCorrectionStatus.SUCCESS
 
     except Exception as e:
         logger.error(f"❌ Erreur lors de la correction mock de la copie {copy_id}: {e}")
         import traceback
 
         traceback.print_exc()
-        return False
+        return CopyCorrectionStatus.NO_RESPONSE
 
 
 def get_stats_for_copy(db: sqlite3.Connection, copy_id: int) -> Dict[str, Any]:

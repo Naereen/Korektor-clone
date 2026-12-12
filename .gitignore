@@ -40,12 +40,20 @@ exemple_*
 ## TP et DS etc
 ds_*
 ds-*
+DS-*
+DS_*
 tp_*
 tp-*
-eval_*
+TP-*
+TP_*
 eval-*
+eval_*
+EVAL-*
+EVAL_*
 td_*
 td-*
+TD_*
+TD-*
 
 ## Temporary/throwaway scripts (plot iterations, one-off scripts)
 

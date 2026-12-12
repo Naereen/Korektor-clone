@@ -699,10 +699,13 @@ def backup_db(conn: sqlite3.Connection, backup_path: str) -> None:
         conn: Connexion à la base de données
         backup_path: Chemin vers le fichier de backup
     """
-    # Récupérer le chemin du fichier de la base principale
-    # PRAGMA database_list renvoie (seq, name, file) — la 1ère ligne est toujours 'main'
-    row = conn.execute("PRAGMA database_list").fetchone()
-    if row:
-        import shutil
+    backup_path = os.fspath(backup_path)
+    backup_dir = os.path.dirname(os.path.abspath(backup_path))
+    os.makedirs(backup_dir, exist_ok=True)
 
-        shutil.copy(row["file"], backup_path)
+    destination = sqlite3.connect(backup_path)
+    try:
+        conn.backup(destination)
+        destination.commit()
+    finally:
+        destination.close()
