@@ -221,6 +221,29 @@ function renderQuestionMarkdown(text) {
     }
 }
 
+function updateGenerateButtonState() {
+    if (!summaryState) return;
+    const questionSynthesesComplete = summaryState.questions.every(
+        question => !question.nombre_commentaires || Boolean(question.resume)
+    );
+    const allSynthesesComplete =
+        questionSynthesesComplete && Boolean(summaryState.global.resume);
+
+    generateButton.classList.toggle('btn-success', !allSynthesesComplete);
+    generateButton.classList.toggle('btn-secondary', allSynthesesComplete);
+    generateButton.classList.toggle('text-muted', allSynthesesComplete);
+    generateButton.removeAttribute('disabled');
+    generateButton.setAttribute(
+        'aria-description',
+        allSynthesesComplete
+            ? 'Toutes les synthèses disponibles sont à jour. Cliquer pour les régénérer.'
+            : 'Générer les synthèses disponibles.'
+    );
+    pdfButton.classList.toggle('btn-outline-success', !allSynthesesComplete);
+    pdfButton.classList.toggle('btn-success', allSynthesesComplete);
+    pdfButton.removeAttribute('disabled');
+}
+
 function renderSummaries() {
     const list = document.getElementById('summaryList');
     list.replaceChildren();
@@ -339,6 +362,7 @@ function renderSummaries() {
             : null;
     }
 
+    updateGenerateButtonState();
 }
 
 async function loadSummaries() {

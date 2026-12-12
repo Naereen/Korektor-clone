@@ -469,6 +469,18 @@ def test_pdf_renders_markdown_in_question_and_global_appreciations(summary_proje
     assert "Correction attendue pour Q1" in text
     assert "Synthèse des appréciations" in text
     assert text.index("Énoncé") < text.index("Correction") < text.index("Synthèse des appréciations")
+    source_dir = Path(project) / "rapports_typst" / "synthese"
+    assert (source_dir / "corrector_report.typ").is_file()
+    assert (source_dir / "data_synthese.json").is_file()
+    assert 'data_synthese.json' in (source_dir / "corrector_report.typ").read_text(encoding="utf-8")
+    import typst
+    standalone = typst.compile(
+        str(source_dir / "corrector_report.typ"),
+        root=str(source_dir),
+    )
+    with pymupdf.open(stream=standalone, filetype="pdf") as document:
+        standalone_text = "\n".join(page.get_text() for page in document)
+    assert "Analyse par question" in standalone_text
     assert "Bilan général" in text and "les bases" in text
     assert "### Synthèse" not in text and "## Bilan" not in text
     assert "les bases" in text
@@ -496,6 +508,9 @@ def test_summary_page_renders_safe_markdown_and_plural_labels(summary_project):
     assert 'class="summary-editor-pane d-none" id="summaryMarkdownPane"' in html
     assert 'class="summary-editor-pane" id="summaryPreviewPane"' in html
     assert "setSummaryEditorView('preview')" in html
+    assert "function updateGenerateButtonState()" in html
+    assert "generateButton.removeAttribute('disabled')" in html
+    assert "pdfButton.classList.toggle('btn-success', allSynthesesComplete)" in html
     assert ".summary-detail { max-height: 65vh; overflow-y: auto; }" in html
     assert "note(s)" not in html and "commentaire(s)" not in html
 

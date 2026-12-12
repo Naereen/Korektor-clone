@@ -76,7 +76,8 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
 
     def capture_compile(input_path, **kwargs):
         data_path = Path(input_path).parent / "data.json"
-        captured.update(json.loads(data_path.read_text(encoding="utf-8")))
+        if data_path.is_file():
+            captured.update(json.loads(data_path.read_text(encoding="utf-8")))
         return real_compile(input_path, **kwargs)
 
     monkeypatch.setattr("correct_ai.pdf_builder.typst.compile", capture_compile)
@@ -108,6 +109,17 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
     assert captured["questions"][1]["crop_image_path"] == ""
     assert captured["performance_chart_path"] == "performance-chart.png"
     assert captured["appreciation_generale"] == "Synthèse générale de la copie."
+    source_dir = tmp_path / "rapports_typst" / "copie_01"
+    assert (source_dir / "student_report.typ").is_file()
+    assert (source_dir / "data_copie_01.json").is_file()
+    assert (source_dir / "performance-chart.png").is_file()
+    assert 'data_copie_01.json' in (source_dir / "student_report.typ").read_text(encoding="utf-8")
+    standalone = typst.compile(
+        str(source_dir / "student_report.typ"),
+        root=str(source_dir),
+    )
+    with pymupdf.open(stream=standalone, filetype="pdf") as document:
+        assert "Appréciation générale" in "\n".join(page.get_text() for page in document)
     with pymupdf.open(result) as document:
         page_texts = [page.get_text() for page in document]
         text = "\n".join(page_texts)

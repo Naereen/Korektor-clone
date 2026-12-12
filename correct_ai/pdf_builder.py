@@ -175,6 +175,40 @@ def _has_usable_crop_metadata(value: str | None) -> bool:
     )
 
 
+def _export_student_typst_source(
+    project_dir: Path,
+    copie_id: int,
+    work_dir: Path,
+    data: dict[str, Any],
+) -> Path:
+    """Save a standalone Typst source tree for manual recompilation."""
+    export_dir = project_dir / "rapports_typst" / f"copie_{copie_id:02d}"
+    export_dir.mkdir(parents=True, exist_ok=True)
+
+    data_filename = f"data_copie_{copie_id:02d}.json"
+    (export_dir / data_filename).write_text(
+        json.dumps(data, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    template = TEMPLATE_PATH.read_text(encoding="utf-8")
+    template = template.replace(
+        '#let data-path = sys.inputs.at("report-data-path", default: none)\n'
+        '#let data = if data-path == none { default-data } else { json(data-path) }',
+        f'#let data-path = "{data_filename}"\n#let data = json(data-path)',
+        1,
+    )
+    (export_dir / "student_report.typ").write_text(template, encoding="utf-8")
+
+    vendor_src = TEMPLATE_PATH.parent / "vendor"
+    if vendor_src.is_dir():
+        shutil.copytree(vendor_src, export_dir / "vendor", dirs_exist_ok=True)
+    for extension in ("*.png", "*.jpg", "*.jpeg", "*.svg", "*.webp"):
+        for source in work_dir.glob(extension):
+            shutil.copyfile(source, export_dir / source.name)
+    return export_dir
+
+
 def _performance_chart_path(rubric: list[sqlite3.Row], work_dir: Path) -> str:
     """Create a compact rubric-versus-score bar chart for the student report."""
     labels = [str(row["question"]) for row in rubric]
@@ -413,6 +447,8 @@ def generate_student_pdf(
             )
         except typst.TypstError as error:
             raise RuntimeError(f"Compilation Typst impossible : {error}") from error
+
+        _export_student_typst_source(project_dir, copie_id, work_dir, data)
 
         output.parent.mkdir(parents=True, exist_ok=True)
         staging_path = None

@@ -18,7 +18,7 @@
   footer: context [
     #line(length: 100%, stroke: 0.5pt + line-color)
     #v(4pt)
-    #text(size: 8pt, fill: muted)[Document à destination du correcteur]
+    #text(size: 8pt, fill: muted)[Synthèse des corrections]
     #h(1fr)
     #text(size: 8pt, fill: muted)[#counter(page).display("1 / 1", both: true)]
   ],
@@ -27,8 +27,8 @@
 #set par(leading: 0.7em)
 
 #let stat(label, value) = [
-  #text(size: 8pt, fill: muted, weight: "bold")[#label]
-  #v(3pt)
+  #text(size: 12pt, fill: muted, weight: "bold")[#label]
+  #v(2pt)
   #text(size: 15pt, fill: ink, weight: "bold")[#text(value)]
 ]
 #let lines(source) = {
@@ -140,30 +140,33 @@
 ]
 #for question in data.questions {
   block(width: 100%, breakable: false, sticky: true)[
-    #line(length: 100%, stroke: 0.5pt + line-color)
-    #v(8pt)
     #text(size: 14pt, weight: "bold")[#text(question.titre)]
     #h(1fr)
-    #text(size: 9pt, fill: muted)[#text(question.points) points]
+    #text(size: 14pt, weight: "bold", fill: muted)[Total sur #text(question.points) points]
     #v(6pt)
     #grid(
       columns: (1fr, 1fr, 1fr), gutter: 12pt,
-      stat("MINIMUM", question.minimum),
-      stat("MOYENNE", question.moyenne),
-      stat("MAXIMUM", question.maximum),
+      stat("Minimum", question.minimum),
+      stat("Moyenne sur " + question.points, question.moyenne),
+      stat("Maximum", question.maximum),
     )
     #v(5pt)
-    #text(size: 8.5pt, fill: muted)[#text(question.nombre_notes) notes · #text(question.nombre_commentaires) commentaires sur #text(question.nombre_corrections) corrections]
+    #text(size: 11pt, fill: muted)[#text(question.nombre_notes) notes · #text(question.nombre_commentaires) commentaires sur #text(question.nombre_corrections) corrections]
   ]
   if question.enonce != "" {
-    v(6pt)
+    v(5pt)
     panel("Énoncé", question.enonce, rgb("#eef3f6"), rgb("#356b8b"))
   }
   if question.corrige != "" {
-    v(7pt)
+    v(5pt)
     panel("Correction", question.corrige, rgb("#edf8f1"), rgb("#207a50"))
   }
-  v(8pt)
-  panel("Synthèse des appréciations", question.appreciation, rgb("#fdf0ef"), rgb("#ba3835"))
+  if question.appreciation != "" {
+    v(6pt)
+    panel("Synthèse des appréciations", question.appreciation, rgb("#fdf0ef"), rgb("#ba3835"))
+  }
   v(14pt)
+  line(length: 100%, stroke: 0.5pt + line-color)
+  v(8pt)
+  pagebreak()
 }

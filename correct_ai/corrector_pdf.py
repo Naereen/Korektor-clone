@@ -35,6 +35,35 @@ def _rich_summary_text(item, missing):
     return _markdown_to_typst(text, allow_raw_typst=False)
 
 
+def _export_corrector_typst_source(
+    project_dir: Path,
+    work_dir: Path,
+    data: dict,
+) -> Path:
+    """Save a standalone Typst source tree for manual recompilation."""
+    export_dir = project_dir / "rapports_typst" / "synthese"
+    export_dir.mkdir(parents=True, exist_ok=True)
+
+    data_filename = "data_synthese.json"
+    (export_dir / data_filename).write_text(
+        json.dumps(data, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    template = TEMPLATE_PATH.read_text(encoding="utf-8")
+    template = template.replace(
+        '#let data = json(sys.inputs.at("report-data-path"))',
+        f'#let data = json("{data_filename}")',
+        1,
+    )
+    (export_dir / "corrector_report.typ").write_text(template, encoding="utf-8")
+
+    for extension in ("*.png", "*.jpg", "*.jpeg", "*.svg", "*.webp"):
+        for source in work_dir.glob(extension):
+            shutil.copyfile(source, export_dir / source.name)
+    return export_dir
+
+
 def _generate_bilan_graphs(project_dir):
     """Generate the class charts used by the Bilan and save them as PNG."""
     project_dir = Path(project_dir)
@@ -261,6 +290,8 @@ def generate_corrector_pdf(state, project_name, output_path, project_dir=None):
             )
         except typst.TypstError as error:
             raise RuntimeError(f"Compilation Typst impossible : {error}") from error
+
+        _export_corrector_typst_source(project_dir, work_dir, data)
 
     output.parent.mkdir(parents=True, exist_ok=True)
     staging_path = None
