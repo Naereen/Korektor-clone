@@ -849,6 +849,24 @@ function renderScoreScatter(notes, maximumPoints) {
     );
     const slope = varianceX > 0 ? covariance / varianceX : 0;
     const intercept = meanY - slope * meanX;
+    const truncateTwo = value => {
+        const truncated = Math.trunc(value * 100) / 100;
+        return truncated.toFixed(2);
+    };
+    const residualSumSquares = pairs.reduce((sum, pair) => {
+        const predicted = slope * pair.x + intercept;
+        return sum + (pair.y - predicted) ** 2;
+    }, 0);
+    const totalSumSquares = pairs.reduce(
+        (sum, pair) => sum + (pair.y - meanY) ** 2,
+        0
+    );
+    const coefficientOfDetermination =
+        totalSumSquares > 0 ? 1 - residualSumSquares / totalSumSquares : 1;
+    const rmse = Math.sqrt(residualSumSquares / n);
+    const regressionLabel =
+        `Régression : y = ${truncateTwo(slope)}x ${intercept >= 0 ? '+' : '-'} ${truncateTwo(Math.abs(intercept))}; ` +
+        `R² = ${truncateTwo(coefficientOfDetermination)}; RMSE = ${truncateTwo(rmse)} /20`;
     const xMinimum = Math.max(1, Math.min(...pairs.map(pair => pair.x)));
     const xMaximum = Math.max(...pairs.map(pair => pair.x));
 
@@ -880,7 +898,7 @@ function renderScoreScatter(notes, maximumPoints) {
                 },
                 {
                     type: 'line',
-                    label: 'Régression linéaire',
+                    label: regressionLabel,
                     data: regressionData,
                     borderColor: '#d62728',
                     backgroundColor: '#d62728',

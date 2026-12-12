@@ -42,6 +42,21 @@
             border-bottom: 2px solid #4f46e5;
         }
 
+        .navbar-nav > .nav-item > .nav-link {
+            margin: 2px 2px;
+            padding: 8px 10px;
+            border-radius: 6px;
+            border-bottom: 2px solid transparent;
+            transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+        }
+
+        .navbar-nav > .nav-item > .nav-link:hover,
+        .navbar-nav > .nav-item > .nav-link:focus-visible {
+            background-color: #e8efff;
+            color: #4f46e5 !important;
+            border-bottom-color: #4f46e5;
+        }
+
         .main-container {
             padding: 20px;
         }
@@ -52,7 +67,7 @@
             color: #6b7280;
             background-color: #ffffff;
             border-top: 1px solid #dee2e6;
-            font-size: 0.9rem;
+            font-size: 1.1rem;
         }
 
         .site-footer a {
@@ -67,6 +82,7 @@
         .site-footer .footer-heading {
             color: #374151;
             font-weight: 600;
+            font-size: 1.3rem;
         }
 
         .loading-overlay {
@@ -176,14 +192,15 @@
                     </li>
                     <li class="nav-item">
                         <a class="nav-link {% if active_page == 'resume_correcteur' %}active{% endif %}" href="/resume_correcteur">
-                            <span aria-hidden="true">📓</span> Résumé correcteur
+                            <span aria-hidden="true">📓</span> Résumé
                         </a>
                     </li>
-                    <li class="nav-item">
+                    <!-- TODO: voir si je garde cette ancienne fonctionnalité ou si je la supprimerai pas ? -->
+                    <!-- <li class="nav-item">
                         <a class="nav-link {% if active_page == 'rapports' %}active{% endif %}" href="/rapports">
                             <i class="bi bi-file-earmark-pdf"></i> Rapports PDF
                         </a>
-                    </li>
+                    </li> -->
                     <li class="nav-item">
                         <a class="nav-link {% if active_page == 'documentation' %}active{% endif %}" href="/documentation">
                             <span aria-hidden="true">📚</span> Documentation
@@ -208,7 +225,7 @@
     <footer class="site-footer">
         <div class="row g-3 align-items-start">
             <div class="col-md-5">
-                <div class="footer-heading">Korektor</div>e copies assistée par IA (LLM)>Assistant de correction d'examens par OCR et IA.</div>
+                <div class="footer-heading">Korektor</div>
                 <div class="mt-1">
                     Projet actif : <strong>{{ current_project_name }}</strong>
                 </div>
@@ -231,7 +248,7 @@
                 </div>
                 <div class="text-truncate" title="{{ repository.commit_message }}">
                     Dernier commit :
-                    {{ repository.commit_message }}
+                    <i>{{ repository.commit_message }}</i>
                 </div>
                 <div class="mt-1">
                     Créé par

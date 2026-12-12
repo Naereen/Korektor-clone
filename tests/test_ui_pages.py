@@ -234,7 +234,7 @@ def test_split_page_exposes_vertical_anonymisation_margins(client, monkeypatch):
     assert "dragRightMargin" in content
     assert "setRightMarginWidth(index, 1, false)" in content
     assert "anonymisation-corner" in content
-    assert "grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));" in content
+    assert "grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));" in content
     assert "cursor: default;" in content
     assert "anonymisation-corner-right" in content
     assert "Réinitialiser verticale" in content

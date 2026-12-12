@@ -83,8 +83,11 @@ class TestBilanPage:
         assert "function applyWantedAverageAndMaximum()" in content
         assert 'id="score-transform-chart"' in content
         assert "function renderScoreScatter" in content
-        assert "Régression linéaire" in content
         assert "Rang (1er étudiant au meilleur)" in content
+        assert "truncateTwo" in content
+        assert "Régression : y =" in content
+        assert "R² =" in content
+        assert "RMSE =" in content
 
 
 class TestBilanApi:
