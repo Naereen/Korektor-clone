@@ -22,6 +22,23 @@
 </table>
 
 [![CI](https://github.com/Naereen/Korektor-clone/actions/workflows/ci.yml/badge.svg)](https://github.com/Naereen/Korektor-clone/actions/workflows/ci.yml)
+[![Maintenance](https://img.shields.io/badge/Maintained%3F-yes-green.svg)](https://GitHub.com/Naereen/Korektor-clone/graphs/commit-activity)
+[![GitHub license](https://img.shields.io/github/license/Naereen/Korektor-clone)](https://github.com/Naereen/Korektor-clone/blob/master/LICENSE)
+
+![Maintenu par : Lilian Besson](https://img.shields.io/badge/Maintenu%20par-Lilian%20Besson-yellow)
+[![Demandez moi n'importe quoi !](https://img.shields.io/badge/Demandez%20moi-n'%20importe%20quoi-1abc9c.svg)](https://GitHub.com/Naereen/Korektor-clone/issues/new)
+[![GitHub commits](https://badgen.net/github/commits/Naereen/Korektor-clone)](https://GitHub.com/Naereen/Korektor-clone/commit/)
+[![GitHub latest commit](https://badgen.net/github/last-commit/Naereen/Korektor-clone)](https://GitHub.com/Naereen/Korektor-clone/commit/)
+[![GitHub issues](https://img.shields.io/github/issues/Naereen/Korektor-clone.svg)](https://GitHub.com/Naereen/Korektor-clone/issues/)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square)](http://makeapullrequest.com)
+[![Made Openly: Human + AI](https://madeopenly.com/badge.svg?l=human-ai&s=light&z=small&v=robot)](https://madeopenly.com)
+
+[![made-with-python](https://img.shields.io/badge/Made%20with-Python-1f425f.svg)](https://www.python.org/)
+[![made-with-flask](https://img.shields.io/badge/Made%20with-Flask-1f425f.svg)](https://flask.palletsprojects.com/)
+[![made-with-typst](https://img.shields.io/badge/Made%20with-Typst-1f425f.svg)](https://typst.app/)
+[![made-with-javascript](https://img.shields.io/badge/Made%20with-JavaScript-1f425f.svg)](https://www.javascript.com)
+[![GitHub](https://badgen.net/badge/icon/github?icon=github&label)](https://github.com)
+![Terminal](https://badgen.net/badge/icon/terminal?icon=terminal&label)
 
 ## Installation
 
@@ -234,13 +251,8 @@ L'onglet **Vérif OCR** permet de vérifier et corriger manuellement l'extractio
 
 ---
 
-## :scroll: Licence ? [![GitHub license](https://img.shields.io/github/license/Naereen/Korektor-clone)](https://github.com/Naereen/Korektor-clone/blob/master/LICENSE)
+## :scroll: Licence MIT
 
-[Licence MIT](https://lbesson.mit-license.org/) (file [LICENSE](LICENSE)).
+[Licence MIT](https://lbesson.mit-license.org/) (fichier [LICENSE](LICENSE) en anglais).
 © [Philippe HELLUY](https://irma.math.unistra.fr/~helluy/), 2025/2026 ;
-[Lilian BESSON](https://GitHub.com/Naereen), Septembre 2026.
-
-[![Maintenance](https://img.shields.io/badge/Maintained%3F-yes-green.svg)](https://GitHub.com/Naereen/Korektor-clone/graphs/commit-activity)
-[![Ask Me Anything !](https://img.shields.io/badge/Ask%20me-anything-1abc9c.svg)](https://GitHub.com/Naereen/ama)
-[![ForTheBadge uses-badges](http://ForTheBadge.com/images/badges/uses-badges.svg)](http://ForTheBadge.com)
-[![ForTheBadge uses-git](http://ForTheBadge.com/images/badges/uses-git.svg)](https://GitHub.com/)
+[Lilian BESSON](https://GitHub.com/Naereen), depuis Septembre 2026.

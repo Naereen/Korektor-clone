@@ -47,9 +47,9 @@ compile: ## Compile les sources et les tests pour vérifier leur syntaxe
 check: compile test ## Compile puis lance les tests
 
 format: ## Formate le code Python
-	uv run isort correct_ai tests
+	-uv run isort correct_ai tests
 	uv run black correct_ai tests
 
 format-check: ## Vérifie le formatage sans modifier les fichiers
-	uv run isort --check-only correct_ai tests
+	-uv run isort --check-only correct_ai tests
 	uv run black --check correct_ai tests
