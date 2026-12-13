@@ -293,17 +293,17 @@ def test_batch_console_timestamps_prints_and_app_logs(monkeypatch):
 
 
 def test_forced_correction_backup_precedes_delete():
-    """A forced correction must create a /tmp SQLite backup before deleting rows."""
-    app_path = app_module.__file__
-    content = open(app_path, "r", encoding="utf-8").read()
+    """A forced correction must create a verified SQLite backup before deleting rows."""
+    database_path = app_module.database.__file__
+    content = open(database_path, "r", encoding="utf-8").read()
 
-    backup_position = content.index("database.backup_db(db, backup_path)")
+    backup_position = content.index("backup_project_db(")
     delete_position = content.index(
-        '"DELETE FROM corrections WHERE copie_id = ?"'
+        'conn.execute("DELETE FROM corrections WHERE copie_id = ?"'
     )
     assert backup_position < delete_position
-    assert 'dir=tempfile.gettempdir()' in content
-    assert 'suffix=".db"' in content
+    assert '"backups"' in content
+    assert 'backup_path = os.path.join' in content
 
 
 def test_batch_stop_message_is_timestamped():
@@ -553,6 +553,8 @@ def test_correction_crop_is_inline_and_cannot_escape_project(project_client, tmp
     crop = project / "cropped_questions" / "question.png"
     crop.parent.mkdir()
     Image.new("RGB", (16, 16), "white").save(crop)
+    db.execute("INSERT INTO copies (id) VALUES (1)")
+    db.execute("INSERT INTO bareme (id, question, type_qcm, points) VALUES (1, 'Q1', 0, 1)")
     db.execute(
         "INSERT INTO corrections (id, copie_id, bareme_id, reponse_etudiant, crop_image_path) "
         "VALUES (1, 1, 1, 'x', 'cropped_questions/question.png')"
@@ -648,6 +650,8 @@ def test_correction_crop_missing_data_returns_json_404(project_client):
     assert "Base de données" in client.get("/api/corrections/1/crop").get_json()["error"]
     db = get_db(str(project))
     init_db(db)
+    db.execute("INSERT INTO copies (id) VALUES (1)")
+    db.execute("INSERT INTO bareme (id, question, type_qcm, points) VALUES (1, 'Q1', 0, 1)")
     db.execute(
         "INSERT INTO corrections (id, copie_id, bareme_id, reponse_etudiant) "
         "VALUES (1, 1, 1, 'x')"

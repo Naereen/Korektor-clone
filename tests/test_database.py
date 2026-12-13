@@ -195,6 +195,8 @@ class TestSchema:
         conn = get_db(str(tmp_path))
         init_db(conn)
         boxes = [{"bbox_2d": [250, 100, 750, 900], "label": "Q1"}]
+        conn.execute("INSERT INTO copies (id) VALUES (1)")
+        conn.execute("INSERT INTO bareme (id, question, type_qcm, points) VALUES (1, 'Q1', 0, 1)")
         conn.execute(
             """INSERT INTO corrections
                (copie_id, bareme_id, reponse_etudiant, crop_image_path, bounding_boxes)
@@ -718,6 +720,9 @@ class TestSaveCorrection:
 
         conn = get_db(str(tmp_path))
         init_db(conn)
+        conn.execute("INSERT INTO copies (id) VALUES (1)")
+        conn.execute("INSERT INTO bareme (id, question, type_qcm, points) VALUES (1, 'Q1', 0, 1)")
+        conn.commit()
         save_correction(
             conn,
             1,

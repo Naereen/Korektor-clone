@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import tempfile
+from contextlib import closing
 from pathlib import Path
 
 import typst
@@ -13,6 +14,7 @@ import matplotlib.pyplot as plt
 import sqlite3
 import numpy as np
 
+from correct_ai.database import get_db
 from correct_ai.pdf_builder import _markdown_to_typst
 
 TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "corrector_report.typ"
@@ -73,8 +75,7 @@ def _generate_bilan_graphs(project_dir):
     if not db_path.is_file():
         return []
 
-    with sqlite3.connect(db_path) as db:
-        db.row_factory = sqlite3.Row
+    with closing(get_db(str(project_dir))) as db:
         rubric = db.execute(
             "SELECT id, question, points FROM bareme ORDER BY id"
         ).fetchall()
@@ -223,8 +224,7 @@ def generate_corrector_pdf(state, project_name, output_path, project_dir=None):
     db_path = project_dir / "korektor.db"
     if db_path.is_file():
         try:
-            with sqlite3.connect(db_path) as db:
-                db.row_factory = sqlite3.Row
+            with closing(get_db(str(project_dir))) as db:
                 for row in db.execute(
                     "SELECT question, reponse_attendue FROM bareme"
                 ):

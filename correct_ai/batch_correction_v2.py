@@ -38,7 +38,14 @@ from correct_ai.image_processing import (
     is_valid_question_box,
     qwen_crop_bbox_to_page,
 )
-from correct_ai.llm_providers import ProviderConfig, ask_llm_with_image
+from correct_ai.llm_providers import (
+    LLMErrorCategory,
+    LLMProviderError,
+    ProviderConfig,
+    ask_llm_with_image,
+    classify_llm_error,
+    log_llm_provider_error,
+)
 
 # Ajouter le répertoire parent au path pour importer les autres modules
 PROJECT_ROOT = Path(__file__).parent.parent
@@ -515,7 +522,7 @@ def parse_llm_response(response: str) -> Dict[str, Any]:
 def correct_copy_incremental(
     copy_id: int,
     provider: Union[ProviderConfig, Dict[str, Any]],
-    db: sqlite3.Connection,
+    db: Optional[sqlite3.Connection],
     project_dir: str,
     test_mode: bool = False,
     inference_callback=None,
@@ -540,18 +547,36 @@ def correct_copy_incremental(
     Returns:
         CopyCorrectionStatus: verdict unique de la copie
     """
+    owns_db = db is None
+    from correct_ai.database import project_key, is_project_key_current
+
+    captured_project_key = project_key(project_dir)
+    if owns_db:
+        from correct_ai.database import get_db, init_db
+
+        db = get_db(project_dir)
+        init_db(db)
+
     if stop_callback and stop_callback():
+        if owns_db:
+            db.close()
         logger.info("⏹️  Correction annulée pour la copie %s", copy_id)
         return CopyCorrectionStatus.CANCELLED
 
     # 0. Vérifier si la copie est déjà corrigée
     if has_corrections(db, copy_id) and not force:
+        if owns_db:
+            db.close()
         logger.info(f"⏭️  Copie {copy_id} déjà corrigée, passage à la suivante")
         return CopyCorrectionStatus.IGNORED
 
     # Tentatives (max 2)
     for attempt in range(2):
         try:
+            if owns_db and db is None:
+                from correct_ai.database import get_db
+
+                db = get_db(project_dir)
             # 1. Récupérer les données
             sujet = get_sujet(db)
             corrige = get_corrige(db)
@@ -614,6 +639,12 @@ def correct_copy_incremental(
             logger.info(f"📄 Extrait: {prompt[:500]}...")
 
             # 3. Appeler le LLM
+            # Never hold an SQLite connection open across network operations.
+            # The app passes db=None; direct callers may keep their connection,
+            # but they also receive no delete-before-network behavior.
+            if owns_db:
+                db.close()
+                db = None
             llm_provider: Optional[ProviderConfig] = None
             # En mode test, utiliser une réponse mockée
             if test_mode:
@@ -656,17 +687,25 @@ def correct_copy_incremental(
                         inference_callback=inference_callback,
                     )
                 except Exception as e:
-                    logger.error(f"❌ Erreur lors de l'appel LLM pour la copie {copy_id}: {e}")
+                    typed_error = (
+                        e
+                        if isinstance(e, LLMProviderError)
+                        else classify_llm_error(e, p)
+                    )
+                    log_llm_provider_error(typed_error)
+                    logger.error(
+                        "❌ Erreur lors de l'appel LLM pour la copie %s: category=%s message=%s",
+                        copy_id,
+                        typed_error.category,
+                        typed_error.message,
+                    )
                     # Si le prompt est trop grand, réessayer sans images (texte seul)
-                    error_text = str(e).lower()
                     is_oversized_request = (
-                        getattr(getattr(e, "response", None), "status_code", None) == 413
+                        typed_error.category == LLMErrorCategory.CONTEXT_LENGTH_EXCEEDED
+                        or typed_error.status_code == 413
                     )
                     if (
                         is_oversized_request
-                        or "request entity too large" in error_text
-                        or "context length" in error_text
-                        or "tokens" in error_text
                     ):
                         logger.warning("⚠️  Prompt trop grand - passage en mode texte seul...")
                         try:
@@ -679,6 +718,12 @@ def correct_copy_incremental(
                             )
                         except Exception as e2:
                             # Dernier recours : retirer les corrections précédentes
+                            typed_error = (
+                                e2
+                                if isinstance(e2, LLMProviderError)
+                                else classify_llm_error(e2, p)
+                            )
+                            log_llm_provider_error(typed_error)
                             logger.warning("⚠️  Toujours trop grand - réduction du contexte...")
                             prompt_simple = build_incremental_prompt(
                                 sujet=sujet,
@@ -697,7 +742,17 @@ def correct_copy_incremental(
                                     inference_callback=inference_callback,
                                 )
                             except Exception as e3:
-                                logger.error(f"❌ Erreur même avec prompt réduit: {e3}")
+                                typed_error = (
+                                    e3
+                                    if isinstance(e3, LLMProviderError)
+                                    else classify_llm_error(e3, p)
+                                )
+                                log_llm_provider_error(typed_error)
+                                logger.error(
+                                    "❌ Erreur même avec prompt réduit: category=%s message=%s",
+                                    typed_error.category,
+                                    typed_error.message,
+                                )
                                 if attempt < 1:
                                     logger.warning(
                                         f"⚠️  Tentative {attempt + 1}/2 échouée, retry dans 2s..."
@@ -770,7 +825,19 @@ def correct_copy_incremental(
                     continue
                 return CopyCorrectionStatus.NO_RESPONSE
 
-            saved_count = 0
+            if owns_db:
+                from correct_ai.database import get_db
+
+                db = get_db(project_dir)
+
+            if not is_project_key_current(project_dir, captured_project_key):
+                if owns_db and db is not None:
+                    db.close()
+                    db = None
+                logger.warning("Projet changé pendant la correction de la copie %s", copy_id)
+                return CopyCorrectionStatus.NO_RESPONSE
+
+            prepared_rows = []
             for question, data in correction_data.items():
                 bareme_id = bareme_map.get(question)
                 if bareme_id and isinstance(data, dict):
@@ -788,8 +855,20 @@ def correct_copy_incremental(
                         question_text=bareme_details[question]["texte_question"] or question,
                         page_ocr_text=current_copy["extraction_texte"] or "",
                     )
-                    save_correction(db, copy_id, bareme_id, prepared, is_prof=False)
-                    saved_count += 1
+                    prepared_rows.append({"bareme_id": bareme_id, "data": prepared})
+
+            from correct_ai.database import replace_corrections_for_copy
+
+            saved_count = replace_corrections_for_copy(
+                db,
+                copy_id,
+                prepared_rows,
+                project_dir=project_dir if force else None,
+                force=force,
+            )
+            if owns_db:
+                db.close()
+                db = None
 
             if saved_count >= len(bareme):
                 logger.info(
@@ -806,6 +885,12 @@ def correct_copy_incremental(
             return CopyCorrectionStatus.INCOMPLETE
 
         except Exception as e:
+            if owns_db and db is not None:
+                try:
+                    db.close()
+                except Exception:
+                    pass
+                db = None
             if attempt < 1:
                 logger.warning(f"⚠️  Tentative {attempt + 1}/2 échouée: {e}, retry dans 2s...")
                 time.sleep(2)

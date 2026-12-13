@@ -10,6 +10,42 @@ import pymupdf
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "correct_ai"))
 
 
+def test_summary_api_exposes_typed_safe_llm_error(summary_project, monkeypatch):
+    import app
+    from llm_providers import LLMErrorCategory, LLMProviderError
+
+    client, project = summary_project
+    secret = "sk-integration-secret"
+    state = client.get("/api/resume_correcteur").get_json()
+
+    def fail_llm(*args, **kwargs):
+        raise LLMProviderError(
+            category=LLMErrorCategory.QUOTA,
+            message="Quota ou crédits du fournisseur LLM épuisés.",
+            technical_message=f"Authorization: Bearer {secret}; quota exhausted",
+            provider="ILAAS_OSS",
+            status_code=429,
+            retryable=True,
+        )
+
+    monkeypatch.setattr(app, "ask_llm", fail_llm)
+    response = client.post(
+        "/api/resume_correcteur",
+        json={"project_key": state["project_key"], "question_id": 1},
+    )
+
+    assert response.status_code == 429
+    body = response.get_json()
+    assert body["category"] == LLMErrorCategory.QUOTA
+    assert body["retryable"] is True
+    assert secret not in json.dumps(body)
+    assert "Traceback" not in json.dumps(body)
+
+    log_path = Path(project) / "logs" / "resume_correcteur.log"
+    log_text = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
+    assert secret not in log_text
+
+
 @pytest.fixture
 def summary_project(tmp_path, monkeypatch):
     from app import app, config
@@ -192,7 +228,7 @@ def test_llm_failure_is_reported_without_saving(summary_project, monkeypatch):
     assert response.get_json()["error"]
     assert client.get("/api/resume_correcteur").get_json()["questions"][0]["resume"] is None
     logs = client.get("/api/resume_correcteur/logs").get_json()["logs"]
-    assert any(entry["level"] == "error" and "Fournisseur indisponible" in entry["message"] for entry in logs)
+    assert any(entry["level"] == "error" and "unknown_error" in entry["message"] for entry in logs)
     assert any(entry["details"] for entry in logs)
 
 

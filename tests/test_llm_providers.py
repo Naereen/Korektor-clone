@@ -18,9 +18,22 @@ import pymupdf
 import pytest
 from PIL import Image
 
-from correct_ai.llm_providers import (PROVIDERS, ProviderConfig, ask_llm, ask_llm_with_image,
-                                      ask_llm_with_image_data, ask_llm_with_pdf,
-                                      ask_llm_with_progress, get_provider, pdf_to_base64_images)
+import requests
+
+from correct_ai.llm_providers import (
+    LLMErrorCategory,
+    LLMProviderError,
+    PROVIDERS,
+    ProviderConfig,
+    ask_llm,
+    ask_llm_with_image,
+    ask_llm_with_image_data,
+    ask_llm_with_pdf,
+    ask_llm_with_progress,
+    classify_llm_error,
+    get_provider,
+    pdf_to_base64_images,
+)
 
 
 class FakeResponse:
@@ -113,13 +126,14 @@ def test_ask_llm_builds_qwen_thinking_payload(monkeypatch):
 
 
 def test_ask_llm_rejects_missing_choices(monkeypatch):
-    """Malformed provider responses should raise a clear ValueError."""
+    """Malformed provider responses should raise a typed invalid-JSON error."""
     monkeypatch.setattr(
         "correct_ai.llm_providers.requests.post",
         lambda *args, **kwargs: FakeResponse({"error": "bad response"}),
     )
-    with pytest.raises(ValueError, match="unexpected format"):
+    with pytest.raises(LLMProviderError) as raised:
         ask_llm(ProviderConfig("test", "http://test", "model"), "prompt")
+    assert raised.value.category == LLMErrorCategory.INVALID_JSON
 
 
 def test_pdf_to_base64_images(tmp_path):
@@ -230,7 +244,7 @@ def test_image_request_resets_inference_callback_after_transport_error(monkeypat
 
     monkeypatch.setattr("correct_ai.llm_providers.requests.post", fail_post)
 
-    with pytest.raises(OSError, match="network unavailable"):
+    with pytest.raises(LLMProviderError) as raised:
         ask_llm_with_image_data(
             ProviderConfig("vision", "http://test", "model"),
             b"image-data",
@@ -241,6 +255,7 @@ def test_image_request_resets_inference_callback_after_transport_error(monkeypat
         )
 
     assert events == [True, False]
+    assert raised.value.category == LLMErrorCategory.NETWORK_ERROR
 
 
 def test_gemini_uses_official_sdk_and_redacts_sdk_errors(monkeypatch):
@@ -283,12 +298,13 @@ def test_gemini_uses_official_sdk_and_redacts_sdk_errors(monkeypatch):
     monkeypatch.setitem(sys.modules, "google.genai", genai_module)
     monkeypatch.setitem(sys.modules, "google.genai.types", sdk_types)
 
-    with pytest.raises(RuntimeError, match="clé masquée") as raised:
+    with pytest.raises(LLMProviderError) as raised:
         _ask_gemini(
             get_provider("GOOGLE_GEMINI"), "prompt", "system", [(b"image", "image/png")]
         )
 
     assert secret not in str(raised.value)
+    assert raised.value.category == LLMErrorCategory.UNKNOWN_ERROR
     assert secret not in "".join(traceback.format_exception(raised.value))
 
 
@@ -315,3 +331,214 @@ def test_streaming_llm_accumulates_content(monkeypatch):
     assert events == [True, "post", False]
     assert progress[0].startswith("[Tokens envoyés:")
     assert progress[-1].startswith("[Total:")
+
+
+def test_missing_ilaas_key_is_typed(monkeypatch):
+    monkeypatch.delenv("ILAAS_API_KEY", raising=False)
+    with pytest.raises(LLMProviderError) as raised:
+        ask_llm(get_provider("ILAAS_OSS"), "prompt")
+
+    assert raised.value.category == LLMErrorCategory.MISSING_API_KEY
+    assert raised.value.retryable is False
+    assert "clé" in raised.value.message.lower()
+
+
+def test_missing_gemini_key_is_typed(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    provider = get_provider("GOOGLE_GEMINI")
+    with pytest.raises(LLMProviderError) as raised:
+        ask_llm(provider, "prompt")
+
+    assert raised.value.category == LLMErrorCategory.MISSING_API_KEY
+    assert raised.value.retryable is False
+
+
+def test_http_404_model_not_found(monkeypatch):
+    monkeypatch.setenv("ILAAS_API_KEY", "test-key")
+    monkeypatch.setattr(
+        "correct_ai.llm_providers.requests.post",
+        lambda *args, **kwargs: FakeResponse(
+            {"error": {"message": "model not found", "code": "model_not_found"}},
+            status_code=404,
+        ),
+    )
+    with pytest.raises(LLMProviderError) as raised:
+        ask_llm(get_provider("ILAAS_OSS"), "prompt")
+
+    assert raised.value.category == LLMErrorCategory.MODEL_NOT_FOUND
+    assert raised.value.status_code == 404
+    assert raised.value.retryable is False
+
+
+def test_http_429_quota(monkeypatch):
+    monkeypatch.setenv("ILAAS_API_KEY", "test-key")
+    monkeypatch.setattr(
+        "correct_ai.llm_providers.requests.post",
+        lambda *args, **kwargs: FakeResponse(
+            {"error": {"message": "quota exceeded and credits exhausted"}},
+            status_code=429,
+        ),
+    )
+    with pytest.raises(LLMProviderError) as raised:
+        ask_llm(get_provider("ILAAS_OSS"), "prompt")
+
+    assert raised.value.category == LLMErrorCategory.QUOTA
+    assert raised.value.status_code == 429
+    assert raised.value.retryable is True
+
+
+def test_network_timeout(monkeypatch):
+    monkeypatch.setenv("ILAAS_API_KEY", "test-key")
+
+    def timeout(*args, **kwargs):
+        raise requests.Timeout("connection timed out")
+
+    monkeypatch.setattr("correct_ai.llm_providers.requests.post", timeout)
+    with pytest.raises(LLMProviderError) as raised:
+        ask_llm(get_provider("ILAAS_OSS"), "prompt")
+
+    assert raised.value.category == LLMErrorCategory.TIMEOUT
+    assert raised.value.retryable is True
+
+
+def test_invalid_json_response(monkeypatch):
+    monkeypatch.setenv("ILAAS_API_KEY", "test-key")
+
+    class InvalidJsonResponse:
+        status_code = 200
+        text = "not-json"
+
+        def json(self):
+            raise json.JSONDecodeError("invalid JSON", "not-json", 0)
+
+    monkeypatch.setattr(
+        "correct_ai.llm_providers.requests.post",
+        lambda *args, **kwargs: InvalidJsonResponse(),
+    )
+    with pytest.raises(LLMProviderError) as raised:
+        ask_llm(get_provider("ILAAS_OSS"), "prompt")
+
+    assert raised.value.category == LLMErrorCategory.INVALID_JSON
+
+
+def test_empty_response(monkeypatch):
+    monkeypatch.setenv("ILAAS_API_KEY", "test-key")
+    monkeypatch.setattr(
+        "correct_ai.llm_providers.requests.post",
+        lambda *args, **kwargs: FakeResponse(
+            {"choices": [{"message": {"content": "  "}}]}
+        ),
+    )
+    with pytest.raises(LLMProviderError) as raised:
+        ask_llm(get_provider("ILAAS_OSS"), "prompt")
+
+    assert raised.value.category == LLMErrorCategory.EMPTY_RESPONSE
+    assert raised.value.retryable is True
+
+
+@pytest.mark.parametrize(
+    ("status_code", "message", "category"),
+    [
+        (400, "maximum context length exceeded", LLMErrorCategory.CONTEXT_LENGTH_EXCEEDED),
+        (400, "blocked by safety policy", LLMErrorCategory.PROVIDER_REFUSAL),
+        (503, "service unavailable", LLMErrorCategory.PROVIDER_UNAVAILABLE),
+    ],
+)
+def test_structured_http_categories(monkeypatch, status_code, message, category):
+    monkeypatch.setenv("ILAAS_API_KEY", "test-key")
+    monkeypatch.setattr(
+        "correct_ai.llm_providers.requests.post",
+        lambda *args, **kwargs: FakeResponse(
+            {"error": {"message": message}},
+            status_code=status_code,
+        ),
+    )
+    with pytest.raises(LLMProviderError) as raised:
+        ask_llm(get_provider("ILAAS_OSS"), "prompt")
+
+    assert raised.value.category == category
+
+
+def test_gemini_structured_error_is_classified():
+    provider = get_provider("GOOGLE_GEMINI")
+    structured_error = SimpleNamespace(
+        code=429,
+        status="RESOURCE_EXHAUSTED",
+        message="quota exceeded",
+    )
+    error = classify_llm_error(structured_error, provider)
+
+    assert error.category == LLMErrorCategory.QUOTA
+    assert error.status_code == 429
+    assert error.retryable is True
+
+
+def test_ilaas_structured_error_is_classified():
+    provider = get_provider("ILAAS_OSS")
+    payload = {
+        "error": {
+            "message": "The model name does not exist",
+            "type": "invalid_request_error",
+            "code": "model_not_found",
+        }
+    }
+    error = classify_llm_error(ValueError("bad response"), provider, 404, payload)
+
+    assert error.category == LLMErrorCategory.MODEL_NOT_FOUND
+    assert error.status_code == 404
+
+
+def test_streaming_interruption_is_typed(monkeypatch):
+    monkeypatch.setenv("ILAAS_API_KEY", "test-key")
+    monkeypatch.setattr(
+        "correct_ai.llm_providers.requests.post",
+        lambda *args, **kwargs: FakeResponse([b"not-json", b"still-not-json"]),
+    )
+    with pytest.raises(LLMProviderError) as raised:
+        ask_llm_with_progress(
+            get_provider("ILAAS_OSS"),
+            "prompt",
+            progress_callback=lambda _message: None,
+        )
+
+    assert raised.value.category == LLMErrorCategory.STREAMING_ERROR
+    assert raised.value.retryable is True
+
+
+def test_structured_streaming_error_is_typed(monkeypatch):
+    monkeypatch.setenv("ILAAS_API_KEY", "test-key")
+    monkeypatch.setattr(
+        "correct_ai.llm_providers.requests.post",
+        lambda *args, **kwargs: FakeResponse([
+            b'data: {"error":{"message":"rate limit exceeded","code":429}}'
+        ]),
+    )
+    with pytest.raises(LLMProviderError) as raised:
+        ask_llm_with_progress(
+            get_provider("ILAAS_OSS"),
+            "prompt",
+            progress_callback=lambda _message: None,
+        )
+
+    assert raised.value.category == LLMErrorCategory.QUOTA
+    assert raised.value.status_code == 429
+
+
+def test_llm_error_logs_and_messages_do_not_contain_secrets(monkeypatch, caplog):
+    secret = "sk-super-secret-test"
+    monkeypatch.setenv("ILAAS_API_KEY", secret)
+    monkeypatch.setattr(
+        "correct_ai.llm_providers.requests.post",
+        lambda *args, **kwargs: FakeResponse(
+            {"error": {"message": f"Authorization: Bearer {secret}"}},
+            status_code=401,
+        ),
+    )
+
+    with caplog.at_level("ERROR", logger="korektor"):
+        with pytest.raises(LLMProviderError) as raised:
+            ask_llm(get_provider("ILAAS_OSS"), "prompt")
+
+    assert secret not in raised.value.message
+    assert secret not in raised.value.technical_message
+    assert secret not in caplog.text

@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 import subprocess
 import tempfile
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -17,6 +18,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from correct_ai import corrector_summary
+from correct_ai.database import begin_immediate, commit_transaction, get_db, rollback_transaction
 from correct_ai.image_processing import is_valid_question_box
 from correct_ai.llm_providers import ask_llm
 
@@ -242,8 +244,8 @@ def _performance_chart_path(rubric: list[sqlite3.Row], work_dir: Path) -> str:
 def _student_general_appreciation(database_path: Path, copie_id: int, provider=None) -> str:
     """Return a saved or newly generated general appreciation for a copy."""
     key = f"copie:{copie_id}"
-    with sqlite3.connect(database_path) as db:
-        db.row_factory = sqlite3.Row
+    project_dir = database_path.parent
+    with closing(get_db(str(project_dir))) as db:
         inputs = corrector_summary.student_appreciation_inputs(db, copie_id)
         fingerprint = corrector_summary.fingerprint(inputs)
         saved = db.execute(
@@ -252,30 +254,36 @@ def _student_general_appreciation(database_path: Path, copie_id: int, provider=N
         if saved and saved["empreinte"] == fingerprint:
             return str(saved["contenu"]).strip()
 
-        if provider is None:
-            return "Appréciation générale non générée."
+    if provider is None:
+        return "Appréciation générale non générée."
 
-        try:
-            feedback = ask_llm(
-                provider,
-                corrector_summary.student_appreciation_prompt(inputs),
-                system_prompt="Tu es un enseignant qui rédige un bilan pédagogique précis et bienveillant.",
-                thinking=False,
-            )
-        except Exception:
-            return "Appréciation générale non disponible : le fournisseur LLM n’a pas répondu."
-        if not isinstance(feedback, str) or not feedback.strip():
-            return "Appréciation générale non disponible : réponse LLM vide."
-
-        db.execute(
-            """INSERT INTO resumes_correcteur (cle, empreinte, contenu, date_generation)
-               VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-               ON CONFLICT(cle) DO UPDATE SET empreinte = excluded.empreinte,
-               contenu = excluded.contenu, date_generation = CURRENT_TIMESTAMP""",
-            (key, fingerprint, feedback.strip()),
+    try:
+        feedback = ask_llm(
+            provider,
+            corrector_summary.student_appreciation_prompt(inputs),
+            system_prompt="Tu es un enseignant qui rédige un bilan pédagogique précis et bienveillant.",
+            thinking=False,
         )
-        db.commit()
-        return feedback.strip()
+    except Exception:
+        return "Appréciation générale non disponible : le fournisseur LLM n’a pas répondu."
+    if not isinstance(feedback, str) or not feedback.strip():
+        return "Appréciation générale non disponible : réponse LLM vide."
+
+    with closing(get_db(str(project_dir))) as db:
+        begin_immediate(db)
+        try:
+            db.execute(
+                """INSERT INTO resumes_correcteur (cle, empreinte, contenu, date_generation)
+                   VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                   ON CONFLICT(cle) DO UPDATE SET empreinte = excluded.empreinte,
+                   contenu = excluded.contenu, date_generation = CURRENT_TIMESTAMP""",
+                (key, fingerprint, feedback.strip()),
+            )
+            commit_transaction(db)
+        except BaseException:
+            rollback_transaction(db)
+            raise
+    return feedback.strip()
 
 
 def generate_student_pdf(
@@ -302,8 +310,7 @@ def generate_student_pdf(
         output = project_dir / output
     output = output.resolve()
 
-    with sqlite3.connect(f"file:{database_path}?mode=ro", uri=True) as db:
-        db.row_factory = sqlite3.Row
+    with closing(get_db(str(project_dir))) as db:
         student = db.execute(
             "SELECT id, nom, prenom FROM copies WHERE id = ?", (copie_id,)
         ).fetchone()

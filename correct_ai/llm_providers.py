@@ -18,14 +18,126 @@ which decide whether to retry, reduce context, or stop processing.
 import base64
 import io
 import json
+import logging
 import os
+import re
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, cast
 
 import pymupdf
 import requests
 from PIL import Image
+
+
+logger = logging.getLogger("korektor")
+
+
+class LLMErrorCategory:
+    MISSING_API_KEY = "missing_api_key"
+    MODEL_NOT_FOUND = "model_not_found"
+    TIMEOUT = "timeout"
+    QUOTA = "quota"
+    INVALID_JSON = "invalid_json"
+    EMPTY_RESPONSE = "empty_response"
+    CONTEXT_LENGTH_EXCEEDED = "context_length_exceeded"
+    PROVIDER_REFUSAL = "provider_refusal"
+    NETWORK_ERROR = "network_error"
+    PROVIDER_UNAVAILABLE = "provider_unavailable"
+    STREAMING_ERROR = "streaming_error"
+    UNKNOWN_ERROR = "unknown_error"
+
+
+@dataclass
+class LLMProviderError(RuntimeError):
+    """Safe, typed transport error exposed by Korektor's LLM helpers."""
+
+    category: str
+    message: str
+    technical_message: str
+    provider: str
+    status_code: Optional[int] = None
+    retryable: bool = False
+    cause: Optional[BaseException] = None
+
+    def __post_init__(self) -> None:
+        self.message = truncate_technical_text(self.message, 500)
+        self.technical_message = redact_llm_secrets(self.technical_message)
+        RuntimeError.__init__(self, self.message)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "error": self.message,
+            "category": self.category,
+            "retryable": self.retryable,
+        }
+
+
+_SECRET_PATTERNS = (
+    re.compile(r"(?i)(authorization\s*[:=]\s*)(?:bearer\s+)?[^\s,\"']+", re.ASCII),
+    re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+", re.ASCII),
+    re.compile(r"(?i)((?:api[_ -]?key|token|secret)\s*[:=]\s*)[^\s,\"']+", re.ASCII),
+)
+
+
+def truncate_technical_text(text: Any, limit: int = 1000) -> str:
+    """Return short, single-line technical text safe for logs."""
+    if text is None:
+        return ""
+    value = str(text).replace("\r", " ").replace("\n", " ").strip()
+    if len(value) > limit:
+        return value[:limit] + "...[tronqué]"
+    return value
+
+
+def redact_llm_secrets(text: Any, provider: Optional["ProviderConfig"] = None) -> str:
+    """Redact credentials and authorization material from technical text."""
+    value = truncate_technical_text(text)
+    for pattern in _SECRET_PATTERNS:
+        value = pattern.sub(r"\1[MASQUÉ]", value)
+
+    if provider is not None:
+        api_key_env = getattr(provider, "api_key_env", None)
+        if api_key_env:
+            api_key = os.getenv(api_key_env)
+            if api_key:
+                value = value.replace(api_key, "[MASQUÉ]")
+        if provider.name == "GOOGLE_GEMINI":
+            api_key = os.getenv("GEMINI_API_KEY")
+            if api_key:
+                value = value.replace(api_key, "[MASQUÉ]")
+
+    return value
+
+
+def log_llm_provider_error(error: LLMProviderError) -> None:
+    """Log a typed LLM error without response payloads or traceback text."""
+    logger.error(
+        "LLM provider error provider=%s category=%s status=%s retryable=%s technical=%s",
+        error.provider,
+        error.category,
+        error.status_code if error.status_code is not None else "-",
+        error.retryable,
+        redact_llm_secrets(error.technical_message),
+    )
+
+
+def llm_error_http_status(error: LLMProviderError) -> int:
+    """Map a provider category to a safe HTTP status for Korektor API responses."""
+    return {
+        LLMErrorCategory.MISSING_API_KEY: 401,
+        LLMErrorCategory.MODEL_NOT_FOUND: 404,
+        LLMErrorCategory.TIMEOUT: 504,
+        LLMErrorCategory.QUOTA: 429,
+        LLMErrorCategory.INVALID_JSON: 502,
+        LLMErrorCategory.EMPTY_RESPONSE: 502,
+        LLMErrorCategory.CONTEXT_LENGTH_EXCEEDED: 413,
+        LLMErrorCategory.PROVIDER_REFUSAL: 422,
+        LLMErrorCategory.NETWORK_ERROR: 502,
+        LLMErrorCategory.PROVIDER_UNAVAILABLE: 503,
+        LLMErrorCategory.STREAMING_ERROR: 502,
+        LLMErrorCategory.UNKNOWN_ERROR: 502,
+    }.get(error.category, 502)
 
 
 @dataclass
@@ -196,6 +308,220 @@ def _is_gemini(provider: ProviderConfig) -> bool:
     return provider.name == "GOOGLE_GEMINI"
 
 
+def _required_api_key(provider: ProviderConfig) -> str:
+    api_key_env = getattr(provider, "api_key_env", None)
+    if not api_key_env:
+        api_key_method = getattr(provider, "api_key", None)
+        if callable(api_key_method):
+            return str(cast(Callable[[], str], api_key_method)())
+        return "sk-dummy"
+    api_key = os.getenv(api_key_env)
+    if not api_key or api_key == "sk-dummy":
+        raise LLMProviderError(
+            category=LLMErrorCategory.MISSING_API_KEY,
+            message=f"Clé API {provider.name} absente ou non configurée.",
+            technical_message=f"Variable d'environnement {api_key_env} absente.",
+            provider=provider.name,
+            retryable=False,
+        )
+    return api_key
+
+
+def _status_code_from(error: BaseException, response_payload: Any = None) -> Optional[int]:
+    for candidate in (
+        getattr(error, "status_code", None),
+        getattr(error, "http_status", None),
+        getattr(error, "code", None),
+    ):
+        if isinstance(candidate, int):
+            return candidate
+        if isinstance(candidate, str) and candidate.isdigit():
+            return int(candidate)
+
+    response = getattr(error, "response", None)
+    candidate = getattr(response, "status_code", None)
+    if isinstance(candidate, int):
+        return candidate
+
+    if isinstance(response_payload, dict):
+        candidate = response_payload.get("status")
+        if isinstance(candidate, int):
+            return candidate
+        candidate = response_payload.get("code")
+        if isinstance(candidate, int):
+            return candidate
+    return None
+
+
+def _error_payload_text(payload: Any) -> str:
+    if isinstance(payload, dict):
+        error_payload = payload.get("error")
+        if isinstance(error_payload, dict):
+            parts = (
+                error_payload.get("message"),
+                error_payload.get("type"),
+                error_payload.get("code"),
+                error_payload.get("status"),
+            )
+            return " ".join(str(part) for part in parts if part)
+        for key in ("message", "detail", "error", "status", "code"):
+            if payload.get(key):
+                return str(payload[key])
+    if isinstance(payload, list):
+        return " ".join(str(item) for item in payload[:3])
+    return truncate_technical_text(payload)
+
+
+def classify_llm_error(
+    error: BaseException,
+    provider: ProviderConfig,
+    status_code: Optional[int] = None,
+    response_payload: Any = None,
+) -> LLMProviderError:
+    """Classify provider and transport failures into a safe typed error."""
+    if isinstance(error, LLMProviderError):
+        return error
+
+    effective_status = status_code or _status_code_from(error, response_payload)
+    text = " ".join(
+        part
+        for part in (
+            str(error),
+            _error_payload_text(response_payload),
+        )
+        if part
+    ).lower()
+
+    technical = redact_llm_secrets(
+        f"{type(error).__name__}: {truncate_technical_text(text)}",
+        provider,
+    )
+
+    if effective_status in (401,):
+        category = LLMErrorCategory.MISSING_API_KEY
+        message = f"Authentification refusée par le fournisseur {provider.name}."
+        retryable = False
+    elif effective_status == 404 or any(
+        marker in text
+        for marker in ("model_not_found", "model does not exist", "unknown model", "not found")
+    ):
+        category = LLMErrorCategory.MODEL_NOT_FOUND
+        message = f"Le modèle « {provider.model} » est introuvable chez le fournisseur."
+        retryable = False
+    elif effective_status == 429 or any(
+        marker in text
+        for marker in ("resource exhausted", "quota", "credit", "rate limit", "too many requests")
+    ):
+        category = LLMErrorCategory.QUOTA
+        message = "Quota ou crédits du fournisseur LLM épuisés. Réessayez plus tard."
+        retryable = True
+    elif effective_status == 413 or any(
+        marker in text
+        for marker in (
+            "context length",
+            "context window",
+            "too many tokens",
+            "maximum context",
+            "request entity too large",
+            "payload too large",
+            "input is too long",
+        )
+    ):
+        category = LLMErrorCategory.CONTEXT_LENGTH_EXCEEDED
+        message = "Le contenu envoyé dépasse la taille maximale acceptée par le modèle."
+        retryable = True
+    elif any(
+        marker in text
+        for marker in (
+            "safety",
+            "blocked",
+            "block_reason",
+            "finish_reason",
+            "prompt_feedback",
+            "refus",
+            "filtered",
+            "policy violation",
+            "content filter",
+        )
+    ):
+        category = LLMErrorCategory.PROVIDER_REFUSAL
+        message = "Le fournisseur a refusé ou filtré cette demande."
+        retryable = False
+    elif isinstance(error, (requests.exceptions.Timeout, TimeoutError)):
+        category = LLMErrorCategory.TIMEOUT
+        message = "Le fournisseur LLM met trop longtemps à répondre."
+        retryable = True
+    elif isinstance(error, requests.exceptions.ConnectionError) or any(
+        marker in text
+        for marker in (
+            "connection refused",
+            "connection reset",
+            "name resolution",
+            "dns",
+            "network unreachable",
+            "network unavailable",
+            "temporary failure",
+            "broken pipe",
+        )
+    ):
+        category = LLMErrorCategory.NETWORK_ERROR
+        message = "Impossible de joindre le fournisseur LLM."
+        retryable = True
+    elif effective_status in (502, 503, 504) or any(
+        marker in text
+        for marker in ("bad gateway", "service unavailable", "upstream", "server error")
+    ):
+        category = LLMErrorCategory.PROVIDER_UNAVAILABLE
+        message = "Le fournisseur LLM est temporairement indisponible."
+        retryable = True
+    elif isinstance(error, (json.JSONDecodeError, UnicodeDecodeError)):
+        category = LLMErrorCategory.INVALID_JSON
+        message = "Le fournisseur a renvoyé une réponse JSON invalide."
+        retryable = True
+    elif effective_status == 403:
+        if any(marker in text for marker in ("api key", "authorization", "unauthorized", "permission")):
+            category = LLMErrorCategory.MISSING_API_KEY
+            message = f"Clé API {provider.name} absente ou invalide."
+            retryable = False
+        else:
+            category = LLMErrorCategory.PROVIDER_REFUSAL
+            message = "Le fournisseur a refusé cette demande."
+            retryable = False
+    else:
+        category = LLMErrorCategory.UNKNOWN_ERROR
+        message = "Le fournisseur LLM a rencontré une erreur."
+        retryable = False
+
+    return LLMProviderError(
+        category=category,
+        message=message,
+        technical_message=technical,
+        provider=provider.name,
+        status_code=effective_status,
+        retryable=retryable,
+        cause=error,
+    )
+
+
+def _http_error(
+    provider: ProviderConfig,
+    response: Any,
+) -> LLMProviderError:
+    status_code = getattr(response, "status_code", None)
+    payload = None
+    try:
+        payload = response.json()
+    except (ValueError, TypeError, json.JSONDecodeError):
+        payload = getattr(response, "text", None)
+    text = _error_payload_text(payload)
+    return classify_llm_error(
+        requests.HTTPError(f"HTTP {status_code}: {text}", response=response),
+        provider,
+        status_code=status_code if isinstance(status_code, int) else None,
+        response_payload=payload,
+    )
+
+
 def _ask_gemini(
     provider: ProviderConfig,
     prompt_text: str,
@@ -215,9 +541,7 @@ def _ask_gemini_contents(
     system_prompt: str,
 ) -> str:
     """Call Gemini with text and binary image parts in their original order."""
-    api_key = os.getenv("GEMINI_API_KEY")
-    if not api_key:
-        raise RuntimeError("GEMINI_API_KEY non configurée") from None
+    api_key = _required_api_key(provider)
 
     try:
         from google import genai
@@ -236,11 +560,49 @@ def _ask_gemini_contents(
             contents=contents,
             config=types.GenerateContentConfig(system_instruction=system_prompt),
         )
-        return response.text or ""
-    except ImportError:
-        raise RuntimeError("La dépendance google-genai n'est pas installée") from None
-    except Exception:
-        raise RuntimeError("Erreur lors de l'appel Gemini (clé masquée)") from None
+        text = getattr(response, "text", None)
+        if text is None or not str(text).strip():
+            structured = {
+                "prompt_feedback": getattr(response, "prompt_feedback", None),
+                "candidates": getattr(response, "candidates", None),
+            }
+            refusal_text = truncate_technical_text(
+                repr(structured),
+                500,
+            )
+            if any(
+                marker in refusal_text.lower()
+                for marker in ("safety", "blocked", "recitation", "finishreason")
+            ):
+                raise LLMProviderError(
+                    category=LLMErrorCategory.PROVIDER_REFUSAL,
+                    message="Le fournisseur a refusé ou filtré cette demande.",
+                    technical_message=redact_llm_secrets(refusal_text, provider),
+                    provider=provider.name,
+                    retryable=False,
+                )
+            raise LLMProviderError(
+                category=LLMErrorCategory.EMPTY_RESPONSE,
+                message="Le fournisseur LLM a renvoyé une réponse vide.",
+                technical_message="Gemini response.text was None or empty.",
+                provider=provider.name,
+                retryable=True,
+            )
+        return str(text)
+    except LLMProviderError as error:
+        log_llm_provider_error(error)
+        raise
+    except ImportError as error:
+        classified = classify_llm_error(error, provider)
+        classified.category = LLMErrorCategory.PROVIDER_UNAVAILABLE
+        classified.message = "Le fournisseur Gemini n'est pas disponible dans l'environnement."
+        classified.retryable = True
+        log_llm_provider_error(classified)
+        raise classified from None
+    except Exception as error:
+        classified = classify_llm_error(error, provider)
+        log_llm_provider_error(classified)
+        raise classified from None
 
 
 def ask_llm_with_image_data(
@@ -290,9 +652,16 @@ def ask_llm_with_user_content(
                         (base64.b64decode(encoded_image), mime_type.removeprefix("data:"))
                     )
                 else:
-                    raise ValueError("Contenu multimodal provider invalide")
+                    raise LLMProviderError(
+                        category=LLMErrorCategory.UNKNOWN_ERROR,
+                        message="La demande multimodale est invalide.",
+                        technical_message="Unsupported user_content item type.",
+                        provider=provider.name,
+                        retryable=False,
+                    )
             return _ask_gemini_contents(provider, content_parts, system_prompt)
 
+        _required_api_key(provider)
         openai_user_content = []
         for item in user_content:
             if item.get("type") == "image_data":
@@ -325,11 +694,61 @@ def ask_llm_with_user_content(
             timeout=timeout,
             verify=provider.verify_ssl,
         )
-        response.raise_for_status()
         try:
-            return response.json()["choices"][0]["message"]["content"]
+            status_code = getattr(response, "status_code", 200)
+            if isinstance(status_code, int) and status_code >= 400:
+                raise _http_error(provider, response)
+
+            try:
+                result_json = response.json()
+            except (json.JSONDecodeError, requests.exceptions.JSONDecodeError, ValueError, TypeError) as error:
+                classified = classify_llm_error(error, provider)
+                classified.category = LLMErrorCategory.INVALID_JSON
+                classified.message = "Le fournisseur a renvoyé une réponse JSON invalide."
+                log_llm_provider_error(classified)
+                raise classified
+
+            content = result_json["choices"][0]["message"]["content"]
+            if content is None or not str(content).strip():
+                error = LLMProviderError(
+                    category=LLMErrorCategory.EMPTY_RESPONSE,
+                    message="Le fournisseur LLM a renvoyé une réponse vide.",
+                    technical_message="The provider returned no choices message content.",
+                    provider=provider.name,
+                    status_code=status_code if isinstance(status_code, int) else None,
+                    retryable=True,
+                )
+                log_llm_provider_error(error)
+                raise error
+            return content
+        except LLMProviderError as error:
+            log_llm_provider_error(error)
+            raise
         except (KeyError, IndexError, TypeError) as error:
-            raise ValueError("Réponse provider au format inattendu") from error
+            classified = classify_llm_error(error, provider)
+            classified.category = LLMErrorCategory.INVALID_JSON
+            classified.message = "Le fournisseur a renvoyé une réponse JSON invalide."
+            log_llm_provider_error(classified)
+            raise classified
+    except LLMProviderError as error:
+        log_llm_provider_error(error)
+        raise
+    except (requests.exceptions.Timeout, TimeoutError) as error:
+        classified = classify_llm_error(error, provider)
+        log_llm_provider_error(classified)
+        raise classified
+    except requests.exceptions.ConnectionError as error:
+        classified = classify_llm_error(error, provider)
+        log_llm_provider_error(classified)
+        raise classified
+    except requests.exceptions.RequestException as error:
+        classified = classify_llm_error(error, provider)
+        log_llm_provider_error(classified)
+        raise classified
+    except Exception as error:
+        classified = classify_llm_error(error, provider)
+        log_llm_provider_error(classified)
+        raise classified
     finally:
         if inference_callback:
             inference_callback(False)
@@ -420,27 +839,71 @@ def ask_llm_with_pdf(
         if inference_callback:
             inference_callback(True)
         try:
+            _required_api_key(provider)
             response = requests.post(
                 provider.url,
                 json=payload,
-                headers=headers,
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {_required_api_key(provider)}",
+                },
                 timeout=600,
                 verify=provider.verify_ssl,
             )
         finally:
             if inference_callback:
                 inference_callback(False)
-        response.raise_for_status()
-
-        result_json = response.json()
-        content = result_json["choices"][0]["message"]["content"]
+        status_code = getattr(response, "status_code", 200)
+        if isinstance(status_code, int) and status_code >= 400:
+            raise _http_error(provider, response)
+        try:
+            result_json = response.json()
+        except (json.JSONDecodeError, requests.exceptions.JSONDecodeError, ValueError, TypeError) as error:
+            classified = classify_llm_error(error, provider)
+            classified.category = LLMErrorCategory.INVALID_JSON
+            classified.message = "Le fournisseur a renvoyé une réponse JSON invalide."
+            log_llm_provider_error(classified)
+            raise classified
+        try:
+            content = result_json["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError) as error:
+            classified = classify_llm_error(error, provider, response_payload=result_json)
+            classified.category = LLMErrorCategory.INVALID_JSON
+            classified.message = "Le fournisseur a renvoyé une réponse JSON invalide."
+            log_llm_provider_error(classified)
+            raise classified
+        if content is None or not str(content).strip():
+            error = LLMProviderError(
+                category=LLMErrorCategory.EMPTY_RESPONSE,
+                message="Le fournisseur LLM a renvoyé une réponse vide.",
+                technical_message="The provider returned no choices message content.",
+                provider=provider.name,
+                status_code=status_code if isinstance(status_code, int) else None,
+                retryable=True,
+            )
+            log_llm_provider_error(error)
+            raise error
         return content
 
-    except Exception as e:
-        print(f"Erreur lors de l'appel LLM: {e}")
-        if "response" in locals():
-            print(f"Response (si dispo): {response.text}")
+    except LLMProviderError as error:
+        log_llm_provider_error(error)
         raise
+    except (requests.exceptions.Timeout, TimeoutError) as error:
+        classified = classify_llm_error(error, provider)
+        log_llm_provider_error(classified)
+        raise classified
+    except requests.exceptions.ConnectionError as error:
+        classified = classify_llm_error(error, provider)
+        log_llm_provider_error(classified)
+        raise classified
+    except requests.exceptions.RequestException as error:
+        classified = classify_llm_error(error, provider)
+        log_llm_provider_error(classified)
+        raise classified
+    except Exception as error:
+        classified = classify_llm_error(error, provider)
+        log_llm_provider_error(classified)
+        raise classified
 
 
 def ask_llm_with_image(
@@ -479,26 +942,24 @@ def ask_llm(
     if _is_gemini(provider):
         return _ask_gemini(provider, prompt_text, system_prompt)
 
-    payload = {
-        "model": provider.model,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": prompt_text},
-        ],
-    }
-
-    # Handle thinking mode for Qwen models (works with chat_template_kwargs)
-    if "QWEN" in provider.model.upper():
-        payload["chat_template_kwargs"] = {"enable_thinking": thinking}
-
-    headers = {
-        "Content-Type": "application/json",
-        "Authorization": f"Bearer {provider.api_key()}",
-    }
-
-    print(f"Envoi de la requête à {provider.url} (Modèle: {provider.model})...")
-
     try:
+        _required_api_key(provider)
+        payload = {
+            "model": provider.model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": prompt_text},
+            ],
+        }
+        if "QWEN" in provider.model.upper():
+            payload["chat_template_kwargs"] = {"enable_thinking": thinking}
+
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {_required_api_key(provider)}",
+        }
+        print(f"Envoi de la requête à {provider.url} (Modèle: {provider.model})...")
+
         response = requests.post(
             provider.url,
             json=payload,
@@ -506,30 +967,62 @@ def ask_llm(
             timeout=600,
             verify=provider.verify_ssl,
         )
-        response.raise_for_status()
+        status_code = getattr(response, "status_code", 200)
+        if isinstance(status_code, int) and status_code >= 400:
+            raise _http_error(provider, response)
 
-        result_json = response.json()
+        try:
+            result_json = response.json()
+        except (json.JSONDecodeError, requests.exceptions.JSONDecodeError, ValueError, TypeError) as error:
+            classified = classify_llm_error(error, provider)
+            classified.category = LLMErrorCategory.INVALID_JSON
+            classified.message = "Le fournisseur a renvoyé une réponse JSON invalide."
+            log_llm_provider_error(classified)
+            raise classified
 
-        # Check if 'choices' exists
         if "choices" not in result_json:
-            print(f"Unexpected API response format: {result_json}")
-            raise ValueError(f"API returned unexpected format: {result_json}")
+            classified = classify_llm_error(
+                ValueError("API returned unexpected format"),
+                provider,
+                response_payload=result_json,
+            )
+            classified.category = LLMErrorCategory.INVALID_JSON
+            classified.message = "Le fournisseur a renvoyé une réponse JSON invalide."
+            log_llm_provider_error(classified)
+            raise classified
 
-        # Extract content
         content = result_json["choices"][0]["message"]["content"]
-
-        if content is None or content == "":
-            print(f"Warning: API returned None/Empty content. Full response: {result_json}")
-            return ""
-
-        print(f"DEBUG: Content received length: {len(content)}")
+        if content is None or not str(content).strip():
+            error = LLMProviderError(
+                category=LLMErrorCategory.EMPTY_RESPONSE,
+                message="Le fournisseur LLM a renvoyé une réponse vide.",
+                technical_message="The provider returned no choices message content.",
+                provider=provider.name,
+                status_code=status_code if isinstance(status_code, int) else None,
+                retryable=True,
+            )
+            log_llm_provider_error(error)
+            raise error
         return content
-
-    except Exception as e:
-        print(f"Erreur lors de l'appel LLM: {e}")
-        if "response" in locals():
-            print(f"Response (si dispo): {response.text}")
+    except LLMProviderError as error:
+        log_llm_provider_error(error)
         raise
+    except (requests.exceptions.Timeout, TimeoutError) as error:
+        classified = classify_llm_error(error, provider)
+        log_llm_provider_error(classified)
+        raise classified
+    except requests.exceptions.ConnectionError as error:
+        classified = classify_llm_error(error, provider)
+        log_llm_provider_error(classified)
+        raise classified
+    except requests.exceptions.RequestException as error:
+        classified = classify_llm_error(error, provider)
+        log_llm_provider_error(classified)
+        raise classified
+    except Exception as error:
+        classified = classify_llm_error(error, provider)
+        log_llm_provider_error(classified)
+        raise classified
 
 
 def estimate_text_tokens(text: str) -> int:
@@ -583,29 +1076,29 @@ def ask_llm_with_progress(
                 inference_callback(False)
 
     # 2. Préparer le payload avec stream=True
-    payload = {
-        "model": provider.model,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": prompt_text},
-        ],
-        "stream": True,
-    }
-
-    # Handle thinking mode for Qwen models
-    if "QWEN" in provider.model.upper():
-        payload["chat_template_kwargs"] = {"enable_thinking": thinking}
-
-    headers = {
-        "Content-Type": "application/json",
-        "Authorization": f"Bearer {provider.api_key()}",
-    }
-
-    full_response = ""
-    received_tokens = 0
-    last_log_time = time.time()
-
     try:
+        api_key = _required_api_key(provider)
+        payload = {
+            "model": provider.model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": prompt_text},
+            ],
+            "stream": True,
+        }
+        if "QWEN" in provider.model.upper():
+            payload["chat_template_kwargs"] = {"enable_thinking": thinking}
+
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+        }
+
+        full_response = ""
+        received_tokens = 0
+        last_log_time = time.time()
+        streaming_parse_errors = 0
+
         if inference_callback:
             inference_callback(True)
         with requests.post(
@@ -616,6 +1109,10 @@ def ask_llm_with_progress(
             timeout=600,
             verify=provider.verify_ssl,
         ) as response:
+            status_code = getattr(response, "status_code", 200)
+            if isinstance(status_code, int) and status_code >= 400:
+                raise _http_error(provider, response)
+
             for chunk in response.iter_lines():
                 if not chunk:
                     continue
@@ -633,6 +1130,19 @@ def ask_llm_with_progress(
 
                 try:
                     chunk_data = json.loads(chunk_str)
+                    if isinstance(chunk_data, dict) and "error" in chunk_data:
+                        classified = classify_llm_error(
+                            requests.RequestException("Provider streaming error"),
+                            provider,
+                            status_code=(
+                                chunk_data["error"].get("code")
+                                if isinstance(chunk_data["error"], dict)
+                                else None
+                            ),
+                            response_payload=chunk_data,
+                        )
+                        log_llm_provider_error(classified)
+                        raise classified
                     if "choices" in chunk_data and len(chunk_data["choices"]) > 0:
                         content = chunk_data["choices"][0].get("delta", {}).get("content", "")
                         if content:
@@ -648,24 +1158,75 @@ def ask_llm_with_progress(
                                     progress_callback(f"[{received_tokens} tokens reçus]")
                                 last_log_time = current_time
                 except json.JSONDecodeError:
-                    continue
+                    streaming_parse_errors += 1
 
-    except Exception as e:
+        if streaming_parse_errors and not full_response.strip():
+            error = LLMProviderError(
+                category=LLMErrorCategory.STREAMING_ERROR,
+                message="La réponse du fournisseur a été interrompue pendant le streaming.",
+                technical_message=f"{streaming_parse_errors} SSE chunk(s) contained invalid JSON.",
+                provider=provider.name,
+                retryable=True,
+            )
+            log_llm_provider_error(error)
+            raise error
+        if not full_response.strip():
+            error = LLMProviderError(
+                category=LLMErrorCategory.EMPTY_RESPONSE,
+                message="Le fournisseur LLM a renvoyé une réponse vide.",
+                technical_message="Streaming completed without non-empty content.",
+                provider=provider.name,
+                retryable=True,
+            )
+            log_llm_provider_error(error)
+            raise error
+
         if progress_callback:
-            progress_callback(f"[Erreur: {str(e)}]")
+            progress_callback(f"[Total: {received_tokens} tokens reçus]")
+        return full_response
+    except LLMProviderError as error:
+        if progress_callback:
+            progress_callback(f"[Erreur: {error.message}]")
+        log_llm_provider_error(error)
         raise
+    except (requests.exceptions.Timeout, TimeoutError) as error:
+        classified = classify_llm_error(error, provider)
+        if progress_callback:
+            progress_callback(f"[Erreur: {classified.message}]")
+        log_llm_provider_error(classified)
+        raise classified
+    except requests.exceptions.ConnectionError as error:
+        classified = classify_llm_error(error, provider)
+        if progress_callback:
+            progress_callback(f"[Erreur: {classified.message}]")
+        log_llm_provider_error(classified)
+        raise classified
+    except requests.exceptions.RequestException as error:
+        classified = classify_llm_error(error, provider)
+        if progress_callback:
+            progress_callback(f"[Erreur: {classified.message}]")
+        log_llm_provider_error(classified)
+        raise classified
+    except Exception as error:
+        classified = classify_llm_error(error, provider)
+        if progress_callback:
+            progress_callback(f"[Erreur: {classified.message}]")
+        log_llm_provider_error(classified)
+        raise classified
     finally:
         if inference_callback:
             inference_callback(False)
 
-    if progress_callback:
-        progress_callback(f"[Total: {received_tokens} tokens reçus]")
-
-    return full_response
-
 
 __all__ = [
     "ProviderConfig",
+    "LLMProviderError",
+    "LLMErrorCategory",
+    "classify_llm_error",
+    "redact_llm_secrets",
+    "truncate_technical_text",
+    "log_llm_provider_error",
+    "llm_error_http_status",
     "PROVIDERS",
     "get_provider",
     "set_default_provider",

@@ -19,14 +19,91 @@ import csv
 import os
 import re
 import sqlite3
+import hashlib
+import threading
+import time
+import uuid
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - kept for non-Unix hosts
+    fcntl = None
 
 # =============================================================================
 # Configuration
 # =============================================================================
 
 DB_PATH = "korektor.db"
+DB_TIMEOUT_SECONDS = 30.0
+LOCK_RETRY_ATTEMPTS = 8
+LOCK_RETRY_DELAY_SECONDS = 0.05
+
+_PROJECT_LOCKS: Dict[str, threading.RLock] = {}
+_PROJECT_LOCKS_GUARD = threading.Lock()
+
+
+def is_database_locked(error: BaseException) -> bool:
+    """Return whether a sqlite exception represents the bounded lock case."""
+    return isinstance(error, sqlite3.OperationalError) and "locked" in str(error).lower()
+
+
+def retry_locked(operation: Callable[[], Any], attempts: int = LOCK_RETRY_ATTEMPTS,
+                  delay: float = LOCK_RETRY_DELAY_SECONDS) -> Any:
+    """Execute a short operation, retrying only SQLite's database-lock error."""
+    last_error = None
+    for attempt in range(max(1, attempts)):
+        try:
+            return operation()
+        except sqlite3.OperationalError as error:
+            last_error = error
+            if not is_database_locked(error) or attempt == max(1, attempts) - 1:
+                raise
+            time.sleep(delay * (attempt + 1))
+    if last_error is not None:
+        raise last_error
+    raise RuntimeError("retry_locked exhausted without executing")
+
+
+execute_with_retry = retry_locked
+
+
+def begin_immediate(conn: sqlite3.Connection) -> None:
+    """Begin an explicit write transaction, retrying bounded SQLite locks."""
+    retry_locked(lambda: conn.execute("BEGIN IMMEDIATE"))
+
+
+def rollback_transaction(conn: sqlite3.Connection) -> None:
+    """Best-effort rollback for failed transactions."""
+    try:
+        conn.rollback()
+    except sqlite3.Error:
+        pass
+
+
+rollback_quietly = rollback_transaction
+
+
+def commit_transaction(conn: sqlite3.Connection) -> None:
+    """Commit explicitly, retrying only the bounded SQLite lock case."""
+    retry_locked(lambda: conn.commit())
+
+
+commit_with_retry = commit_transaction
+
+
+@contextmanager
+def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """Run a write as an explicit BEGIN IMMEDIATE / COMMIT / ROLLBACK block."""
+    begin_immediate(conn)
+    try:
+        yield conn
+        commit_transaction(conn)
+    except BaseException:
+        rollback_transaction(conn)
+        raise
 
 
 # =============================================================================
@@ -44,25 +121,46 @@ def get_db(project_dir: str) -> sqlite3.Connection:
     Returns:
         sqlite3.Connection: Connexion à la base de données
     """
+    project_dir = os.path.abspath(os.fspath(project_dir))
     db_path = os.path.join(project_dir, DB_PATH)
-    # Créer le répertoire s'il n'existe pas
     os.makedirs(project_dir, exist_ok=True)
-    conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
-    migrate_corrections(conn)
+
+    def open_connection() -> sqlite3.Connection:
+        conn = sqlite3.connect(db_path, timeout=DB_TIMEOUT_SECONDS)
+        conn.row_factory = sqlite3.Row
+        conn.execute(f"PRAGMA busy_timeout = {int(DB_TIMEOUT_SECONDS * 1000)}")
+        conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("PRAGMA journal_mode = WAL")
+        return conn
+
+    conn = retry_locked(open_connection)
+    try:
+        migrate_corrections(conn)
+    except BaseException:
+        conn.close()
+        raise
     return conn
 
 
 def migrate_corrections(conn: sqlite3.Connection) -> None:
     """Add nullable image metadata to an existing corrections table if needed."""
-    columns = {row[1] for row in conn.execute("PRAGMA table_info(corrections)")}
-    if not columns:
-        return
+    def migrate() -> None:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(corrections)")}
+        if not columns:
+            return
+        begin_immediate(conn)
+        try:
+            # Refresh inside the write transaction.
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(corrections)")}
+            for column in ("crop_image_path", "bounding_boxes"):
+                if column not in columns:
+                    conn.execute(f"ALTER TABLE corrections ADD COLUMN {column} TEXT")
+            commit_transaction(conn)
+        except BaseException:
+            rollback_transaction(conn)
+            raise
 
-    for column in ("crop_image_path", "bounding_boxes"):
-        if column not in columns:
-            conn.execute(f"ALTER TABLE corrections ADD COLUMN {column} TEXT")
-    conn.commit()
+    retry_locked(migrate)
 
 
 def init_db(conn: sqlite3.Connection) -> None:
@@ -72,19 +170,22 @@ def init_db(conn: sqlite3.Connection) -> None:
     Args:
         conn: Connexion à la base de données
     """
-    conn.executescript("""
+    statements = (
+        """
         CREATE TABLE IF NOT EXISTS sujet (
             id INTEGER PRIMARY KEY,
             contenu TEXT NOT NULL,
             date_creation DATETIME DEFAULT CURRENT_TIMESTAMP
-        );
-
+        )
+        """,
+        """
         CREATE TABLE IF NOT EXISTS corrige (
             id INTEGER PRIMARY KEY,
             contenu TEXT NOT NULL,
             date_creation DATETIME DEFAULT CURRENT_TIMESTAMP
-        );
-
+        )
+        """,
+        """
         CREATE TABLE IF NOT EXISTS bareme (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             question TEXT NOT NULL,
@@ -93,8 +194,9 @@ def init_db(conn: sqlite3.Connection) -> None:
             reponse_attendue TEXT,
             points REAL NOT NULL,
             UNIQUE(question)
-        );
-
+        )
+        """,
+        """
         CREATE TABLE IF NOT EXISTS copies (
             id INTEGER PRIMARY KEY,
             etudiant_id TEXT,
@@ -104,8 +206,9 @@ def init_db(conn: sqlite3.Connection) -> None:
             extraction_texte TEXT,
             extraction_verified BOOLEAN DEFAULT 0,
             date_extraction DATETIME
-        );
-
+        )
+        """,
+        """
         CREATE TABLE IF NOT EXISTS corrections (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             copie_id INTEGER NOT NULL,
@@ -129,29 +232,47 @@ def init_db(conn: sqlite3.Connection) -> None:
             FOREIGN KEY(copie_id) REFERENCES copies(id),
             FOREIGN KEY(bareme_id) REFERENCES bareme(id),
             UNIQUE(copie_id, bareme_id)
-        );
-
+        )
+        """,
+        """
         CREATE TABLE IF NOT EXISTS stats (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             copie_id INTEGER,
             tokens_used INTEGER,
             processing_time_ms INTEGER,
             date_processed DATETIME DEFAULT CURRENT_TIMESTAMP
-        );
-
+        )
+        """,
+        """
         CREATE TABLE IF NOT EXISTS resumes_correcteur (
             cle TEXT PRIMARY KEY,
             empreinte TEXT NOT NULL,
             contenu TEXT NOT NULL,
             date_generation DATETIME DEFAULT CURRENT_TIMESTAMP
-        );
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS idx_corrections_copie ON corrections(copie_id)",
+        "CREATE INDEX IF NOT EXISTS idx_corrections_bareme ON corrections(bareme_id)",
+        "CREATE INDEX IF NOT EXISTS idx_corrections_validees ON corrections(copie_id) WHERE validee_par_prof = 1",
+    )
 
-        CREATE INDEX IF NOT EXISTS idx_corrections_copie ON corrections(copie_id);
-        CREATE INDEX IF NOT EXISTS idx_corrections_bareme ON corrections(bareme_id);
-        CREATE INDEX IF NOT EXISTS idx_corrections_validees ON corrections(copie_id) WHERE validee_par_prof = 1;
-    """)
-    migrate_corrections(conn)
-    conn.commit()
+    def initialize() -> None:
+        begin_immediate(conn)
+        try:
+            for statement in statements:
+                conn.execute(statement)
+            # Migrate under the same write transaction.
+            columns = {row[1] for row in conn.execute("PRAGMA table_info(corrections)")}
+            for column in ("crop_image_path", "bounding_boxes"):
+                if column not in columns:
+                    conn.execute(f"ALTER TABLE corrections ADD COLUMN {column} TEXT")
+                    columns.add(column)
+            commit_transaction(conn)
+        except BaseException:
+            rollback_transaction(conn)
+            raise
+
+    retry_locked(initialize)
 
 
 # =============================================================================
@@ -536,6 +657,105 @@ def save_correction(
     conn.commit()
 
 
+def replace_corrections_for_copy(
+    conn: sqlite3.Connection,
+    copy_id: int,
+    prepared_rows: List[Dict[str, Any]],
+    project_dir: Optional[str] = None,
+    force: bool = False,
+) -> int:
+    """Replace or upsert one copy's prepared corrections in one transaction."""
+    if not prepared_rows:
+        return 0
+
+    lock_context = project_lock(project_dir, "correction") if project_dir else transaction(conn)
+    with lock_context:
+        try:
+            if force:
+                if project_dir:
+                    backup_project_db(
+                        project_dir,
+                        label=f"before-force-copie-{copy_id}",
+                        conn=conn,
+                    )
+            if project_dir is not None:
+                begin_immediate(conn)
+            if force:
+                conn.execute("DELETE FROM corrections WHERE copie_id = ?", (copy_id,))
+
+            saved_count = 0
+            for row in prepared_rows:
+                bareme_id = row["bareme_id"]
+                data = row["data"]
+                if force:
+                    conn.execute(
+                        """
+                        INSERT INTO corrections
+                        (copie_id, bareme_id, reponse_etudiant,
+                         note_llm, commentaire_llm, raisonnement_llm,
+                         nb_bonnes_llm, nb_mauvaises_llm, bonus_redaction_llm,
+                         bounding_boxes, crop_image_path, date_correction_llm)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                        """,
+                        (
+                            copy_id,
+                            bareme_id,
+                            data.get("reponse_etudiant"),
+                            data.get("note"),
+                            data.get("commentaire"),
+                            data.get("raisonnement"),
+                            data.get("nb_bonnes", 0),
+                            data.get("nb_mauvaises", 0),
+                            data.get("bonus_redaction", 0),
+                            data.get("bounding_boxes", "[]"),
+                            data.get("crop_image_path"),
+                        ),
+                    )
+                else:
+                    conn.execute(
+                        """
+                        INSERT INTO corrections
+                        (copie_id, bareme_id, reponse_etudiant,
+                         note_llm, commentaire_llm, raisonnement_llm,
+                         nb_bonnes_llm, nb_mauvaises_llm, bonus_redaction_llm,
+                         bounding_boxes, crop_image_path, date_correction_llm)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                        ON CONFLICT(copie_id, bareme_id) DO UPDATE SET
+                            reponse_etudiant = excluded.reponse_etudiant,
+                            note_llm = excluded.note_llm,
+                            commentaire_llm = excluded.commentaire_llm,
+                            raisonnement_llm = excluded.raisonnement_llm,
+                            nb_bonnes_llm = excluded.nb_bonnes_llm,
+                            nb_mauvaises_llm = excluded.nb_mauvaises_llm,
+                            bonus_redaction_llm = excluded.bonus_redaction_llm,
+                            bounding_boxes = excluded.bounding_boxes,
+                            crop_image_path = excluded.crop_image_path,
+                            date_correction_llm = CURRENT_TIMESTAMP
+                        """,
+                        (
+                            copy_id,
+                            bareme_id,
+                            data.get("reponse_etudiant"),
+                            data.get("note"),
+                            data.get("commentaire"),
+                            data.get("raisonnement"),
+                            data.get("nb_bonnes", 0),
+                            data.get("nb_mauvaises", 0),
+                            data.get("bonus_redaction", 0),
+                            data.get("bounding_boxes", "[]"),
+                            data.get("crop_image_path"),
+                        ),
+                    )
+                saved_count += 1
+
+            if project_dir is not None:
+                commit_transaction(conn)
+            return saved_count
+        except BaseException:
+            rollback_transaction(conn)
+            raise
+
+
 def get_previous_corrections(
     conn: sqlite3.Connection, current_copy_id: int
 ) -> List[Dict[str, Any]]:
@@ -703,9 +923,142 @@ def backup_db(conn: sqlite3.Connection, backup_path: str) -> None:
     backup_dir = os.path.dirname(os.path.abspath(backup_path))
     os.makedirs(backup_dir, exist_ok=True)
 
-    destination = sqlite3.connect(backup_path)
+    destination = sqlite3.connect(backup_path, timeout=DB_TIMEOUT_SECONDS)
     try:
-        conn.backup(destination)
-        destination.commit()
+        retry_locked(lambda: conn.backup(destination))
+        commit_transaction(destination)
+        verify_sqlite_database(backup_path)
     finally:
         destination.close()
+
+
+def verify_sqlite_database(db_path: str) -> bool:
+    """Return True only if SQLite can open the file and quick_check succeeds."""
+    db_path = os.path.abspath(os.fspath(db_path))
+    if not os.path.isfile(db_path) or os.path.getsize(db_path) <= 0:
+        raise sqlite3.DatabaseError("Le fichier SQLite est absent ou vide")
+    conn = None
+    try:
+        conn = sqlite3.connect(db_path, timeout=DB_TIMEOUT_SECONDS)
+        row = conn.execute("PRAGMA quick_check").fetchone()
+        if not row or str(row[0]).lower() != "ok":
+            detail = str(row[0]) if row else "aucun résultat"
+            raise sqlite3.DatabaseError(f"PRAGMA quick_check en échec: {detail}")
+        return True
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+def project_key(project_dir: str) -> str:
+    """Return a stable identity key for a normalized absolute project path."""
+    normalized = os.path.normcase(os.path.abspath(os.path.realpath(os.path.expanduser(os.fspath(project_dir)))))
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def is_project_key_current(project_dir: str, key: str) -> bool:
+    """Check that a project key still identifies the supplied project."""
+    return bool(key) and project_key(project_dir) == key
+
+
+def _project_thread_lock(key: str) -> threading.RLock:
+    with _PROJECT_LOCKS_GUARD:
+        lock = _PROJECT_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _PROJECT_LOCKS[key] = lock
+        return lock
+
+
+@contextmanager
+def project_lock(project_dir: str, kind: str = "default") -> Iterator[None]:
+    """Serialize project writes across threads and processes."""
+    normalized = os.path.abspath(os.path.realpath(os.path.expanduser(os.fspath(project_dir))))
+    os.makedirs(normalized, exist_ok=True)
+    key = project_key(normalized)
+    thread_lock = _project_thread_lock(key)
+    with thread_lock:
+        lock_path = os.path.join(normalized, ".korektor.lock")
+        lock_file = open(lock_path, "a+", encoding="utf-8")
+        try:
+            if fcntl is not None:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+            yield
+        finally:
+            if fcntl is not None:
+                fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+            lock_file.close()
+
+
+@contextmanager
+def with_project_lock(project_dir: str, kind: str = "default") -> Iterator[None]:
+    with project_lock(project_dir, kind):
+        yield
+
+
+def _safe_backup_label(label: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9_.-]+", "-", str(label or "manual").strip())
+    return safe.strip(".-")[:80] or "manual"
+
+
+def backup_project_db(project_dir: str, label: str = "manual",
+                      conn: Optional[sqlite3.Connection] = None) -> str:
+    """Create a verified coherent backup inside <project>/backups."""
+    project_dir = os.path.abspath(os.path.realpath(os.path.expanduser(os.fspath(project_dir))))
+    os.makedirs(project_dir, exist_ok=True)
+    backup_dir = os.path.join(project_dir, "backups")
+    os.makedirs(backup_dir, exist_ok=True)
+    timestamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime()) + f"-{time.time_ns() % 1_000_000_000:09d}"
+    safe_label = _safe_backup_label(label)
+    backup_path = os.path.join(
+        backup_dir,
+        f"korektor-{timestamp}-{safe_label}.db",
+    )
+
+    owns_conn = False
+    if conn is None:
+        conn = get_db(project_dir)
+        owns_conn = True
+    try:
+        backup_db(conn, backup_path)
+        verify_sqlite_database(backup_path)
+        return backup_path
+    finally:
+        if owns_conn:
+            conn.close()
+
+
+def restore_atomic(project_dir: str, backup_path: str) -> str:
+    """Atomically replace korektor.db from a verified backup via a staged file."""
+    project_dir = os.path.abspath(os.path.realpath(os.path.expanduser(os.fspath(project_dir))))
+    backup_path = os.path.abspath(os.fspath(backup_path))
+    verify_sqlite_database(backup_path)
+    os.makedirs(project_dir, exist_ok=True)
+    destination = os.path.join(project_dir, DB_PATH)
+    staged = os.path.join(project_dir, f".korektor.restore-{uuid.uuid4().hex}.db")
+
+    with project_lock(project_dir, "restore"):
+        try:
+            source = sqlite3.connect(backup_path, timeout=DB_TIMEOUT_SECONDS)
+            staged_conn = sqlite3.connect(staged, timeout=DB_TIMEOUT_SECONDS)
+            try:
+                staged_conn.execute("PRAGMA foreign_keys = ON")
+                retry_locked(lambda: source.backup(staged_conn))
+                commit_transaction(staged_conn)
+            except BaseException:
+                rollback_transaction(staged_conn)
+                raise
+            finally:
+                staged_conn.close()
+                source.close()
+
+            verify_sqlite_database(staged)
+            for suffix in ("-wal", "-shm"):
+                auxiliary = destination + suffix
+                if os.path.exists(auxiliary):
+                    os.unlink(auxiliary)
+            os.replace(staged, destination)
+        finally:
+            if os.path.exists(staged):
+                os.unlink(staged)
+    return destination

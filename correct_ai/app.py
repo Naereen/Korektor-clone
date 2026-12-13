@@ -61,7 +61,18 @@ from database import get_bareme as db_get_bareme
 from database import get_corrige as db_get_corrige
 from database import get_db
 from database import get_sujet as db_get_sujet
-from llm_providers import DEFAULT_PROVIDER, PROVIDERS, ask_llm, get_provider, set_default_provider
+from llm_providers import (
+    DEFAULT_PROVIDER,
+    PROVIDERS,
+    LLMErrorCategory,
+    LLMProviderError,
+    ask_llm,
+    classify_llm_error,
+    get_provider,
+    llm_error_http_status,
+    log_llm_provider_error,
+    set_default_provider,
+)
 
 from correct_ai.pdf_builder import generate_student_pdf
 
@@ -596,64 +607,75 @@ def api_bareme_editor():
     encoding = "utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"
     temp_path = None
     db = None
+    project_dir = os.path.abspath(os.path.realpath(config.project_dir))
+    project_key = database.project_key(project_dir)
+    lock_context = database.project_lock(project_dir, "bareme")
     try:
-        if os.path.isfile(config.get_path("korektor.db")):
-            if not {"qcm (oui/non)", "réponse attendue", "points"}.issubset(fields):
-                return jsonify({"error": "Colonnes de correction manquantes dans le CSV."}), 400
-            db = get_db(config.project_dir)
-            db.execute("BEGIN IMMEDIATE")
-            old_questions = db.execute("SELECT id, question FROM bareme").fetchall()
-            new_questions = {row["question"].strip() for row in incoming}
-            removed = [entry for entry in old_questions if entry["question"] not in new_questions]
-            for entry in removed:
-                if db.execute(
-                    "SELECT 1 FROM corrections WHERE bareme_id = ? LIMIT 1", (entry["id"],)
-                ).fetchone():
-                    return (
-                        jsonify(
-                            {"error": f"La question {entry['question']} a déjà des corrections."}
-                        ),
-                        409,
-                    )
+        with lock_context:
+            if not database.is_project_key_current(project_dir, project_key):
+                return jsonify({"error": "Le projet a changé."}), 409
+            if os.path.isfile(config.get_path("korektor.db")):
+                if not {"qcm (oui/non)", "réponse attendue", "points"}.issubset(fields):
+                    return jsonify({"error": "Colonnes de correction manquantes dans le CSV."}), 400
+                db = get_db(project_dir)
+                database.begin_immediate(db)
+                old_questions = db.execute("SELECT id, question FROM bareme").fetchall()
+                new_questions = {row["question"].strip() for row in incoming}
+                removed = [entry for entry in old_questions if entry["question"] not in new_questions]
+                for entry in removed:
+                    if db.execute(
+                        "SELECT 1 FROM corrections WHERE bareme_id = ? LIMIT 1", (entry["id"],)
+                    ).fetchone():
+                        database.rollback_transaction(db)
+                        return (
+                            jsonify(
+                                {"error": f"La question {entry['question']} a déjà des corrections."}
+                            ),
+                            409,
+                        )
 
-            sujet = db.execute("SELECT contenu FROM sujet LIMIT 1").fetchone()
-            sujet_content = sujet[0] if sujet else ""
-            sujet_path = config.get_path("sujet.md")
-            if not sujet_content and os.path.isfile(sujet_path):
-                with open(sujet_path, encoding="utf-8") as file:
-                    sujet_content = file.read()
-            parts = re.split(r"\(--(Q[\w.\-]+)\)", sujet_content) if sujet_content else []
-            question_texts = {
-                parts[index + 1]: parts[index].strip() for index in range(0, len(parts) - 1, 2)
-            }
-            for entry in removed:
-                db.execute("DELETE FROM bareme WHERE id = ?", (entry["id"],))
-            for row in incoming:
-                db.execute(
-                    """INSERT INTO bareme
-                       (question, texte_question, type_qcm, reponse_attendue, points)
-                       VALUES (?, ?, ?, ?, ?)
-                       ON CONFLICT(question) DO UPDATE SET
-                         texte_question = COALESCE(NULLIF(excluded.texte_question, ''), bareme.texte_question),
-                         type_qcm = excluded.type_qcm,
-                         reponse_attendue = excluded.reponse_attendue,
-                         points = excluded.points""",
-                    (
-                        row["question"].strip(),
-                        question_texts.get(row["question"].strip(), ""),
-                        row["qcm (oui/non)"].strip().casefold() == "oui",
-                        row["réponse attendue"],
-                        row["points"].strip(),
-                    ),
-                )
-        with tempfile.NamedTemporaryFile(
-            dir=config.project_dir, prefix=".bareme-", delete=False
-        ) as file:
-            temp_path = file.name
-            file.write(buffer.getvalue().encode(encoding))
-        os.replace(temp_path, path)
-        if db:
-            db.commit()
+                sujet = db.execute("SELECT contenu FROM sujet LIMIT 1").fetchone()
+                sujet_content = sujet[0] if sujet else ""
+                sujet_path = config.get_path("sujet.md")
+                if not sujet_content and os.path.isfile(sujet_path):
+                    with open(sujet_path, encoding="utf-8") as file:
+                        sujet_content = file.read()
+                parts = re.split(r"\(--(Q[\w.\-]+)\)", sujet_content) if sujet_content else []
+                question_texts = {
+                    parts[index + 1]: parts[index].strip() for index in range(0, len(parts) - 1, 2)
+                }
+                for entry in removed:
+                    db.execute("DELETE FROM bareme WHERE id = ?", (entry["id"],))
+                for row in incoming:
+                    db.execute(
+                        """INSERT INTO bareme
+                           (question, texte_question, type_qcm, reponse_attendue, points)
+                           VALUES (?, ?, ?, ?, ?)
+                           ON CONFLICT(question) DO UPDATE SET
+                             texte_question = COALESCE(NULLIF(excluded.texte_question, ''), bareme.texte_question),
+                             type_qcm = excluded.type_qcm,
+                             reponse_attendue = excluded.reponse_attendue,
+                             points = excluded.points""",
+                        (
+                            row["question"].strip(),
+                            question_texts.get(row["question"].strip(), ""),
+                            row["qcm (oui/non)"].strip().casefold() == "oui",
+                            row["réponse attendue"],
+                            row["points"].strip(),
+                        ),
+                    )
+            with tempfile.NamedTemporaryFile(
+                dir=project_dir, prefix=".bareme-", delete=False
+            ) as file:
+                temp_path = file.name
+                file.write(buffer.getvalue().encode(encoding))
+            if not database.is_project_key_current(project_dir, project_key):
+                if db:
+                    database.rollback_transaction(db)
+                return jsonify({"error": "Le projet a changé pendant l'enregistrement."}), 409
+            os.replace(temp_path, path)
+            if db:
+                database.commit_transaction(db)
     except (OSError, sqlite3.Error) as error:
         if db:
             db.rollback()
@@ -1026,6 +1048,9 @@ class BatchJob:
         """Initialize the state shared by one background batch job."""
         self.running = False
         self.stop_requested = False
+        self.project_dir = None
+        self.project_key = None
+        self.job_kind = None
         self.logs = []
         self.progress = 0
         self.total = 100
@@ -1112,6 +1137,12 @@ class BatchJob:
         # on this object because the browser polls them through /api/batch/status.
         if self.running:
             return False
+        job_kind = _batch_job_kind(job_type, force=force)
+        if not try_acquire_project_job(project_dir, job_kind):
+            return False
+        self.project_dir = os.path.abspath(os.path.realpath(project_dir))
+        self.project_key = database.project_key(self.project_dir)
+        self.job_kind = job_kind
         self.running = True
         self.stop_requested = False
         self.logs = []
@@ -1234,86 +1265,62 @@ class BatchJob:
                         # Correction depends on a complete local context: the
                         # schema, extracted answers, subject, answer key, and
                         # rubric must all be available before the LLM is called.
-                        # Obtenir la base de données (init_db est appelé uniquement si tables n'existent pas)
+                        captured_key = database.project_key(project_dir)
                         db = get_db(project_dir)
-                        # Vérifier si les tables existent déjà pour éviter init inutile
-                        from database import init_db
-
-                        table_check = db.execute(
-                            "SELECT name FROM sqlite_master WHERE type='table' AND name='corrections'"
-                        ).fetchone()
-                        if not table_check:
-                            print(f"Initialisation de la base de données pour {project_dir}...")
+                        try:
+                            from database import init_db
                             init_db(db)
-                        else:
-                            print(f"Base de données déjà initialisée pour {project_dir}")
+                            from database import load_all_extractions
+                            load_all_extractions(db, project_dir)
+                            from database import load_bareme, load_corrige, load_sujet
 
-                        # Vérifier et charger les données manquantes
-                        from database import load_all_extractions
+                            sujet_exists = db.execute("SELECT COUNT(*) FROM sujet").fetchone()[0] > 0
+                            corrige_exists = db.execute("SELECT COUNT(*) FROM corrige").fetchone()[0] > 0
+                            bareme_exists = db.execute("SELECT COUNT(*) FROM bareme").fetchone()[0] > 0
 
-                        # Charger extractions (déjà protégé : ne charge pas si extraction_verified=1)
-                        load_all_extractions(db, project_dir)
+                            sujet_path = os.path.join(project_dir, "sujet.md")
+                            corrige_path = os.path.join(project_dir, "corrige.md")
+                            bareme_path = os.path.join(project_dir, "bareme.csv")
+                            if os.path.exists(sujet_path) and not sujet_exists:
+                                load_sujet(db, sujet_path)
+                            if os.path.exists(corrige_path) and not corrige_exists:
+                                load_corrige(db, corrige_path)
+                            if os.path.exists(bareme_path) and not bareme_exists:
+                                sujet_content = ""
+                                if os.path.exists(sujet_path):
+                                    with open(sujet_path, "r", encoding="utf-8") as f:
+                                        sujet_content = f.read()
+                                load_bareme(db, bareme_path, sujet_content)
 
-                        # Charger sujet/corrige/bareme UNIQUEMENT s'ils n'existent pas dans la base
-                        from database import load_bareme, load_corrige, load_sujet
+                            sujet_exists = db.execute("SELECT COUNT(*) FROM sujet").fetchone()[0] > 0
+                            corrige_exists = db.execute("SELECT COUNT(*) FROM corrige").fetchone()[0] > 0
+                            bareme_exists = db.execute("SELECT COUNT(*) FROM bareme").fetchone()[0] > 0
+                            bareme_count = db.execute("SELECT COUNT(*) FROM bareme").fetchone()[0]
+                            from llm_providers import get_provider
+                            provider = get_provider()
+                        finally:
+                            db.close()
 
-                        sujet_exists = db.execute("SELECT COUNT(*) FROM sujet").fetchone()[0] > 0
-                        corrige_exists = (
-                            db.execute("SELECT COUNT(*) FROM corrige").fetchone()[0] > 0
-                        )
-                        bareme_exists = db.execute("SELECT COUNT(*) FROM bareme").fetchone()[0] > 0
-
-                        sujet_path = os.path.join(project_dir, "sujet.md")
-                        corrige_path = os.path.join(project_dir, "corrige.md")
-                        bareme_path = os.path.join(project_dir, "bareme.csv")
-
-                        if os.path.exists(sujet_path) and not sujet_exists:
-                            print("Chargement de sujet.md...")
-                            load_sujet(db, sujet_path)
-                            sujet_exists = True
-
-                        if os.path.exists(corrige_path) and not corrige_exists:
-                            print("Chargement de corrige.md...")
-                            load_corrige(db, corrige_path)
-                            corrige_exists = True
-
-                        if os.path.exists(bareme_path) and not bareme_exists:
-                            print("Chargement de bareme.csv...")
-                            sujet_content = ""
-                            if os.path.exists(sujet_path):
-                                with open(sujet_path, "r", encoding="utf-8") as f:
-                                    sujet_content = f.read()
-                            load_bareme(db, bareme_path, sujet_content)
-                            bareme_exists = True
-
-                        # Recalculer les flags apres chargement conditionnel
-                        sujet_exists = db.execute("SELECT COUNT(*) FROM sujet").fetchone()[0] > 0
-                        corrige_exists = (
-                            db.execute("SELECT COUNT(*) FROM corrige").fetchone()[0] > 0
-                        )
-                        bareme_exists = db.execute("SELECT COUNT(*) FROM bareme").fetchone()[0] > 0
+                        if not database.is_project_key_current(project_dir, captured_key):
+                            raise RuntimeError("Projet changé pendant la préparation du lot.")
 
                         if sujet_exists and corrige_exists and bareme_exists:
                             print("Sujet, corrigé et barème déjà chargés dans la base")
-
-                            # Obtenir le provider
-                            from llm_providers import get_provider
-
-                            provider = get_provider()
-                            bareme_count = db.execute(
-                                "SELECT COUNT(*) FROM bareme"
-                            ).fetchone()[0]
-
                             for i in range(start, end + 1):
                                 if self.stop_requested:
                                     print(">>> Interruption demandée par l'utilisateur.")
                                     break
+                                if not database.is_project_key_current(project_dir, captured_key):
+                                    raise RuntimeError("Projet changé pendant le lot de correction.")
 
-                                # Vérifier si la copie a déjà DES corrections (même partielles)
-                                existing_count = db.execute(
-                                    "SELECT COUNT(*) FROM corrections WHERE copie_id = ?",
-                                    [i],
-                                ).fetchone()[0]
+                                check_db = get_db(project_dir)
+                                try:
+                                    existing_count = check_db.execute(
+                                        "SELECT COUNT(*) FROM corrections WHERE copie_id = ?",
+                                        [i],
+                                    ).fetchone()[0]
+                                finally:
+                                    check_db.close()
 
                                 if existing_count > 0 and not force:
                                     print(
@@ -1326,50 +1333,15 @@ class BatchJob:
                                 print(f"Correcting Copy {i}/{end}...")
                                 self.current_action = f"Correction Copie {i}"
 
-                                # Si force=True, supprimer les corrections existantes de cette copie
-                                if force and existing_count > 0:
-                                    backup_fd, backup_path = tempfile.mkstemp(
-                                        prefix=f"korektor-copie-{i}-",
-                                        suffix=".db",
-                                        dir=tempfile.gettempdir(),
-                                    )
-                                    os.close(backup_fd)
-                                    try:
-                                        database.backup_db(db, backup_path)
-                                        if not os.path.isfile(backup_path) or os.path.getsize(backup_path) <= 0:
-                                            raise sqlite3.DatabaseError(
-                                                "Le fichier de sauvegarde est absent ou vide"
-                                            )
-                                    except (OSError, sqlite3.Error) as backup_error:
-                                        try:
-                                            os.unlink(backup_path)
-                                        except FileNotFoundError:
-                                            pass
-                                        raise RuntimeError(
-                                            f"Impossible de sauvegarder la base avant "
-                                            f"la suppression des corrections de la copie {i}: "
-                                            f"{backup_error}"
-                                        ) from backup_error
-
-                                    print(
-                                        f"🛡️ Sauvegarde de la base créée avant suppression : {backup_path}"
-                                    )
-                                    db.execute(
-                                        "DELETE FROM corrections WHERE copie_id = ?",
-                                        [i],
-                                    )
-                                    db.commit()
-                                    print(
-                                        f"✏️  Suppression des {existing_count} corrections existantes pour la copie {i}"
-                                    )
-
-                                # Appeler la correction incrémentale v2
+                                # La fonction ouvre sa propre connexion pour préparer
+                                # le contexte, puis la ferme avant tout appel réseau.
                                 batch_correction_v2.correct_copy_incremental(
                                     copy_id=i,
                                     provider=provider,
-                                    db=db,
+                                    db=None,
                                     project_dir=project_dir,
                                     test_mode=False,
+                                    force=force,
                                     inference_callback=lambda active: (
                                         self.inference_started() if active else self.inference_finished()
                                     ),
@@ -1377,8 +1349,6 @@ class BatchJob:
 
                                 count += 1
                                 self.copy_completed(count)
-
-                            db.close()
                 except Exception as e:
                     failed = True
                     print(f"Error in batch loop: {e}")
@@ -1411,6 +1381,8 @@ class BatchJob:
                         0, int(time.monotonic() - self._batch_started_at)
                     )
                     self._batch_started_at = None
+                if self.project_dir is not None:
+                    release_project_job(self.project_dir, self.job_kind)
                 self.running = False
 
         thread = threading.Thread(target=run_wrapper)
@@ -1431,6 +1403,66 @@ class BatchJob:
 
 
 current_job = BatchJob()
+_BATCH_JOBS_BY_PROJECT = {}
+
+# Explicit in-process project/job lock registry.  Compatibility is checked per
+# normalized project key, so two different projects can run concurrently while
+# writes to the same project remain serialized.
+_ACTIVE_PROJECT_JOB_KINDS = {}
+_ACTIVE_PROJECT_JOB_LOCK = threading.RLock()
+
+
+def _batch_job_kind(job_type, force=False):
+    if job_type == "correction":
+        return "correction_force" if force else "correction"
+    if job_type in ("extraction", "ocr"):
+        return "extraction"
+    if job_type == "reports":
+        return "reports"
+    if job_type == "synthesis":
+        return "synthesis"
+    return str(job_type)
+
+
+def _project_jobs_compatible(existing_kind, requested_kind):
+    """Return whether a new job kind may coexist with an existing kind."""
+    destructive = {"correction", "correction_force", "reports", "synthesis"}
+    if existing_kind == requested_kind:
+        return False
+    if existing_kind in destructive or requested_kind in destructive:
+        # Reports may coexist with OCR/extraction, but all destructive
+        # correction/report/synthesis work remains exclusive to itself.
+        if "reports" in (existing_kind, requested_kind):
+            return "extraction" in (existing_kind, requested_kind)
+        return False
+    if existing_kind == "extraction" or requested_kind == "extraction":
+        return existing_kind == "extraction" and requested_kind == "extraction"
+    return False
+
+
+def try_acquire_project_job(project_dir, job_kind):
+    key = database.project_key(project_dir)
+    with _ACTIVE_PROJECT_JOB_LOCK:
+        existing = set(_ACTIVE_PROJECT_JOB_KINDS.get(key, set()))
+        if any(not _project_jobs_compatible(active, job_kind) for active in existing):
+            return False
+        existing.add(job_kind)
+        _ACTIVE_PROJECT_JOB_KINDS[key] = existing
+        return True
+
+
+def release_project_job(project_dir, job_kind=None):
+    key = database.project_key(project_dir)
+    with _ACTIVE_PROJECT_JOB_LOCK:
+        existing = set(_ACTIVE_PROJECT_JOB_KINDS.get(key, set()))
+        if job_kind is None:
+            _ACTIVE_PROJECT_JOB_KINDS.pop(key, None)
+        else:
+            existing.discard(job_kind)
+            if existing:
+                _ACTIVE_PROJECT_JOB_KINDS[key] = existing
+            else:
+                _ACTIVE_PROJECT_JOB_KINDS.pop(key, None)
 
 
 @app.route("/process")
@@ -1448,6 +1480,10 @@ def batch_start():
     job_type = data.get("type")  # 'extraction' or 'correction'
     req_start = data.get("start")
     req_end = data.get("end")
+    if job_type not in ("extraction", "correction", "ocr"):
+        return jsonify({"success": False, "error": "Type de job invalide"}), 400
+    if job_type == "ocr":
+        job_type = "extraction"
 
     # Determine a range from the copies that actually exist.  This keeps the
     # endpoint independent from assumptions about contiguous copy numbering.
@@ -1472,10 +1508,18 @@ def batch_start():
             400,
         )
 
-    # Launch Job
-    if current_job.start_batch_function(
-        job_type, start_id, end_id, config.project_dir, force=data.get("force", False)
+    # Launch a per-project Job.  The legacy current_job handle remains for
+    # existing integrations and is also used as the active project's handle.
+    project_dir = os.path.abspath(os.path.realpath(config.project_dir))
+    project_key = database.project_key(project_dir)
+    job = _BATCH_JOBS_BY_PROJECT.get(project_key)
+    if job is None:
+        job = BatchJob()
+        _BATCH_JOBS_BY_PROJECT[project_key] = job
+    if job.start_batch_function(
+        job_type, start_id, end_id, project_dir, force=data.get("force", False)
     ):
+        globals()["current_job"] = job
         return jsonify({"success": True})
     else:
         return jsonify({"success": False, "error": "Un job est déjà en cours"}), 409
@@ -1484,7 +1528,9 @@ def batch_start():
 @app.route("/api/batch/stop", methods=["POST"])
 def batch_stop():
     """Request cancellation of the current batch job."""
-    if current_job.stop():
+    project_key = database.project_key(config.project_dir)
+    job = _BATCH_JOBS_BY_PROJECT.get(project_key, current_job)
+    if job.stop():
         return jsonify({"success": True})
     return jsonify({"success": False, "error": "Aucun job actif"}), 400
 
@@ -1492,17 +1538,19 @@ def batch_stop():
 @app.route("/api/batch/status")
 def batch_status():
     """Return current batch state and recent log entries as JSON."""
+    project_key = database.project_key(config.project_dir)
+    job = _BATCH_JOBS_BY_PROJECT.get(project_key, current_job)
     return jsonify(
         {
-            "running": current_job.running,
-            "progress": current_job.progress,
-            "action": current_job.current_action,
-            "inference_elapsed_seconds": current_job.inference_elapsed_seconds,
-            "elapsed_seconds": current_job.elapsed_seconds,
-            "completed_copies": current_job.completed_copies,
-            "total_copies": current_job.total_copies,
-            "eta_seconds": current_job.eta_seconds,
-            "logs": current_job.logs[-50:],  # Send last 50 lines
+            "running": job.running,
+            "progress": job.progress,
+            "action": job.current_action,
+            "inference_elapsed_seconds": job.inference_elapsed_seconds,
+            "elapsed_seconds": job.elapsed_seconds,
+            "completed_copies": job.completed_copies,
+            "total_copies": job.total_copies,
+            "eta_seconds": job.eta_seconds,
+            "logs": job.logs[-50:],  # Send last 50 lines
         }
     )
 
@@ -2255,49 +2303,58 @@ def get_db_corrections(copie_id):
     """Read or update teacher-visible corrections for one copy in SQLite."""
     """Recupere toutes les corrections d'une copie depuis la base de donnees SQLite"""
     db = None
+    project_dir = os.path.abspath(os.path.realpath(config.project_dir))
+    project_key = database.project_key(project_dir)
     try:
-        db = get_db(config.project_dir)
+        with database.project_lock(project_dir, "correction"):
+            if not database.is_project_key_current(project_dir, project_key):
+                return jsonify({"success": False, "error": "Le projet a changé."}), 409
+            db = get_db(project_dir)
 
-        if request.method == "POST":
-            corrections = request.get_json(silent=True)
-            if not isinstance(corrections, list):
-                return (
-                    jsonify({"success": False, "error": "Format de corrections invalide"}),
-                    400,
-                )
+            if request.method == "POST":
+                corrections = request.get_json(silent=True)
+                if not isinstance(corrections, list):
+                    return (
+                        jsonify({"success": False, "error": "Format de corrections invalide"}),
+                        400,
+                    )
 
-            for correction in corrections:
-                question = correction.get("question")
-                if not question:
-                    continue
+                database.begin_immediate(db)
+                try:
+                    for correction in corrections:
+                        question = correction.get("question")
+                        if not question:
+                            continue
 
-                bareme_row = db.execute(
-                    "SELECT id FROM bareme WHERE question = ?", [question]
-                ).fetchone()
-                if not bareme_row:
-                    continue
+                        bareme_row = db.execute(
+                            "SELECT id FROM bareme WHERE question = ?", [question]
+                        ).fetchone()
+                        if not bareme_row:
+                            continue
 
-                db.execute(
-                    """
-                    UPDATE corrections
-                    SET reponse_etudiant = ?,
-                        note_prof = ?,
-                        commentaire_prof = ?,
-                        validee_par_prof = 1,
-                        date_validation = CURRENT_TIMESTAMP
-                    WHERE copie_id = ? AND bareme_id = ?
-                """,
-                    [
-                        correction.get("reponses etudiant", ""),
-                        correction.get("note"),
-                        correction.get("commentaires eventuels du correcteur", ""),
-                        copie_id,
-                        bareme_row["id"],
-                    ],
-                )
-
-            db.commit()
-            return jsonify({"success": True})
+                        db.execute(
+                            """
+                            UPDATE corrections
+                            SET reponse_etudiant = ?,
+                                note_prof = ?,
+                                commentaire_prof = ?,
+                                validee_par_prof = 1,
+                                date_validation = CURRENT_TIMESTAMP
+                            WHERE copie_id = ? AND bareme_id = ?
+                        """,
+                            [
+                                correction.get("reponses etudiant", ""),
+                                correction.get("note"),
+                                correction.get("commentaires eventuels du correcteur", ""),
+                                copie_id,
+                                bareme_row["id"],
+                            ],
+                        )
+                    database.commit_transaction(db)
+                except BaseException:
+                    database.rollback_transaction(db)
+                    raise
+                return jsonify({"success": True})
 
         # The prof-approved value wins over the LLM value.  This rule is used
         # consistently by validation, reports, exports, and dashboard stats.
@@ -2659,6 +2716,8 @@ class ReportBatchJob:
         """Initialize the idle state shared by the batch report job."""
         self.running = False
         self.stop_requested = False
+        self.project_dir = None
+        self.project_key = None
         self.progress = 0
         self.total = 0
         self.current_action = "Inactif"
@@ -2673,6 +2732,10 @@ class ReportBatchJob:
         # expensive OCR/LLM pipeline.
         if self.running:
             return False
+        if not try_acquire_project_job(project_dir, "reports"):
+            return False
+        self.project_dir = os.path.abspath(os.path.realpath(project_dir))
+        self.project_key = database.project_key(self.project_dir)
         self.running = True
         self.stop_requested = False
         self.progress = 0
@@ -2748,6 +2811,8 @@ class ReportBatchJob:
                 if not self.stop_requested:
                     self.progress = 100
                     self.current_action = "Terminé"
+                if self.project_dir is not None:
+                    release_project_job(self.project_dir, "reports")
                 self.running = False
 
         threading.Thread(target=run).start()
@@ -3199,38 +3264,68 @@ def api_resume_correcteur():
             if config.project_dir != project_dir:
                 _summary_log("warning", action, "Projet changé pendant l’enregistrement", project_dir=project_dir)
                 return jsonify({"error": "Le projet a changé pendant l’enregistrement ; rechargez la page."}), 409
-            with closing(get_db(project_dir)) as db:
-                db.execute(
-                    """INSERT INTO resumes_correcteur (cle, empreinte, contenu, date_generation)
-                       VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-                       ON CONFLICT(cle) DO UPDATE SET empreinte = excluded.empreinte,
-                       contenu = excluded.contenu, date_generation = CURRENT_TIMESTAMP""",
-                    (key, source_hash, content.strip()),
-                )
-                db.commit()
+            with database.project_lock(project_dir, "synthesis"):
+                with closing(get_db(project_dir)) as db:
+                    database.begin_immediate(db)
+                    try:
+                        db.execute(
+                            """INSERT INTO resumes_correcteur (cle, empreinte, contenu, date_generation)
+                               VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                               ON CONFLICT(cle) DO UPDATE SET empreinte = excluded.empreinte,
+                               contenu = excluded.contenu, date_generation = CURRENT_TIMESTAMP""",
+                            (key, source_hash, content.strip()),
+                        )
+                        database.commit_transaction(db)
+                    except BaseException:
+                        database.rollback_transaction(db)
+                        raise
             _summary_log("info", action, "Synthèse modifiée en Markdown et enregistrée", project_dir=project_dir)
             return jsonify({"success": True, "content": content.strip()})
 
         _summary_log("info", action, "Requête envoyée au fournisseur LLM", project_dir=project_dir)
         try:
+            llm_provider = get_provider(config.inference_provider)
             feedback = ask_llm(
-                get_provider(config.inference_provider),
+                llm_provider,
                 corrector_summary.prompt_for(key, inputs),
                 system_prompt="Tu es un enseignant qui analyse des corrections avec précision et bienveillance.",
                 thinking=False,
             )
-        except Exception as error:
+        except LLMProviderError as error:
+            log_llm_provider_error(error)
             _summary_log(
                 "error",
                 action,
-                f"Appel au fournisseur LLM impossible : {error}",
-                details=traceback.format_exc(),
+                f"Appel au fournisseur LLM impossible : {error.category}",
+                details=error.technical_message,
                 project_dir=project_dir,
             )
-            return jsonify({"error": f"Échec du fournisseur LLM : {error}"}), 502
+            return jsonify(error.to_dict()), llm_error_http_status(error)
+        except Exception as error:
+            provider_for_error = locals().get("llm_provider")
+            if provider_for_error is None:
+                provider_for_error = get_provider(config.inference_provider)
+            classified = classify_llm_error(error, provider_for_error)
+            log_llm_provider_error(classified)
+            _summary_log(
+                "error",
+                action,
+                f"Appel au fournisseur LLM impossible : {classified.category}",
+                details=classified.technical_message,
+                project_dir=project_dir,
+            )
+            return jsonify(classified.to_dict()), llm_error_http_status(classified)
         if not isinstance(feedback, str) or not feedback.strip():
             _summary_log("error", action, "Le fournisseur LLM a renvoyé une réponse vide", project_dir=project_dir)
-            return jsonify({"error": "Le fournisseur LLM a renvoyé une réponse vide."}), 502
+            empty_error = LLMProviderError(
+                category=LLMErrorCategory.EMPTY_RESPONSE,
+                message="Le fournisseur LLM a renvoyé une réponse vide.",
+                technical_message="ask_llm returned an empty or non-string result.",
+                provider=getattr(llm_provider, "name", "unknown"),
+                retryable=True,
+            )
+            log_llm_provider_error(empty_error)
+            return jsonify(empty_error.to_dict()), llm_error_http_status(empty_error)
 
         if config.project_dir != project_dir:
             _summary_log("warning", action, "Projet changé pendant la génération", project_dir=project_dir)
@@ -3242,27 +3337,35 @@ def api_resume_correcteur():
         if current_item is None or corrector_summary.fingerprint(current_item["inputs"]) != source_hash:
             _summary_log("warning", action, "Les données ont changé pendant la génération", project_dir=project_dir)
             return jsonify({"error": "Les données ont changé pendant la génération ; réessayez."}), 409
-        with closing(get_db(project_dir)) as db:
-            db.execute(
-                """INSERT INTO resumes_correcteur (cle, empreinte, contenu, date_generation)
-                   VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-                   ON CONFLICT(cle) DO UPDATE SET empreinte = excluded.empreinte,
-                   contenu = excluded.contenu, date_generation = CURRENT_TIMESTAMP""",
-                (key, source_hash, feedback.strip()),
-            )
-            db.commit()
+        with database.project_lock(project_dir, "synthesis"):
+            with closing(get_db(project_dir)) as db:
+                database.begin_immediate(db)
+                try:
+                    db.execute(
+                        """INSERT INTO resumes_correcteur (cle, empreinte, contenu, date_generation)
+                           VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                           ON CONFLICT(cle) DO UPDATE SET empreinte = excluded.empreinte,
+                           contenu = excluded.contenu, date_generation = CURRENT_TIMESTAMP""",
+                        (key, source_hash, feedback.strip()),
+                    )
+                    database.commit_transaction(db)
+                except BaseException:
+                    database.rollback_transaction(db)
+                    raise
         _summary_log("info", action, "Synthèse enregistrée dans la base du projet", project_dir=project_dir)
         return jsonify({"success": True})
     except Exception as error:
-        app.logger.exception("Échec du résumé correcteur")
+        provider_for_error = get_provider(config.inference_provider)
+        classified = classify_llm_error(error, provider_for_error)
+        log_llm_provider_error(classified)
         _summary_log(
             "error",
             "résumé correcteur",
-            f"Erreur inattendue : {error}",
-            details=traceback.format_exc(),
+            f"Erreur inattendue : {classified.category}",
+            details=classified.technical_message,
             project_dir=project_dir,
         )
-        return jsonify({"error": f"Impossible de charger ou générer le résumé : {error}"}), 500
+        return jsonify(classified.to_dict()), llm_error_http_status(classified)
 
 
 @app.route("/api/resume_correcteur/pdf", methods=["POST"])

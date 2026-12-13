@@ -388,6 +388,7 @@ class TestBaremeEditor:
         db = get_db(str(tmp_path))
         init_db(db)
         db.execute("INSERT INTO bareme (id, question, type_qcm, points) VALUES (1, 'Q1', 1, 1)")
+        db.execute("INSERT INTO copies (id) VALUES (1)")
         db.execute(
             "INSERT INTO corrections (copie_id, bareme_id, reponse_etudiant) VALUES (1, 1, 'A')"
         )
