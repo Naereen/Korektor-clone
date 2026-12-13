@@ -616,6 +616,12 @@ def test_summary_page_renders_safe_markdown_and_plural_labels(summary_project):
     assert 'class="btn btn-sm btn-outline-secondary active" id="summaryPreviewTab"' in html
     assert 'class="summary-editor-pane d-none" id="summaryMarkdownPane"' in html
     assert 'class="summary-editor-pane" id="summaryPreviewPane"' in html
+    assert "Éditer" in html
+    assert "Aperçu" in html
+    assert "/cdn/codemirror/codemirror.min.css" in html
+    assert "/cdn/codemirror/codemirror.min.js" in html
+    assert "CodeMirror.fromTextArea(summaryTextarea" in html
+    assert "mode: 'markdown'" in html
     assert "setSummaryEditorView('preview')" in html
     assert "function updateGenerateButtonState()" in html
     assert "generateButton.removeAttribute('disabled')" in html

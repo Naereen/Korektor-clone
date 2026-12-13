@@ -1,6 +1,7 @@
 {% extends "layout.html" %}
 
 {% block extra_css %}
+<link rel="stylesheet" href="/cdn/codemirror/codemirror.min.css" data-source-name="codemirror/5.65.16/codemirror.min.css">
 <style>
     /* Adjust height to fit within layout */
     .main-container-verify {
@@ -120,6 +121,15 @@
         /* Slightly different bg */
         font-family: system-ui, -apple-system, sans-serif;
         /* Normal font */
+    }
+
+    .llm-markdown-editor + .CodeMirror,
+    .review-form .CodeMirror {
+        min-height: 90px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 0.85rem;
+        border: 1px solid #ced4da;
+        border-radius: 0.25rem;
     }
 
     .markdown-preview {
@@ -290,7 +300,7 @@
                 <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
                     <label class="form-label fw-bold mb-0">Commentaire</label>
                     <div class="llm-markdown-tabs" role="tablist" aria-label="Vue du commentaire">
-                        <button type="button" class="btn btn-sm btn-outline-secondary" id="commentMarkdownTab" role="tab" aria-selected="false">Markdown</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="commentMarkdownTab" role="tab" aria-selected="false">Éditer</button>
                         <button type="button" class="btn btn-sm btn-outline-secondary active" id="commentPreviewTab" role="tab" aria-selected="true">Aperçu</button>
                     </div>
                 </div>
@@ -303,7 +313,7 @@
                 <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
                     <label class="form-label fw-bold mb-0">Raisonnement LLM</label>
                     <div class="llm-markdown-tabs" role="tablist" aria-label="Vue du raisonnement">
-                        <button type="button" class="btn btn-sm btn-outline-secondary" id="reasonMarkdownTab" role="tab" aria-selected="false">Markdown</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="reasonMarkdownTab" role="tab" aria-selected="false">Éditer</button>
                         <button type="button" class="btn btn-sm btn-outline-secondary active" id="reasonPreviewTab" role="tab" aria-selected="true">Aperçu</button>
                     </div>
                 </div>
@@ -354,6 +364,8 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="/cdn/codemirror/codemirror.min.js" data-source-name="codemirror/5.65.16/codemirror.min.js"></script>
+<script src="/cdn/codemirror/mode/markdown.min.js"></script>
 <script>
     let currentCopy = null;
     let currentCorrectionData = []; // Array of objects
@@ -382,6 +394,21 @@
     const fCommentaire = document.getElementById('field-commentaire');
     const fRaisonnement = document.getElementById('field-raisonnement');
     const fRaisonnementCode = document.getElementById('field-raisonnement-code');
+    const commentCodeEditor = typeof CodeMirror === 'undefined'
+        ? null
+        : CodeMirror.fromTextArea(fCommentaire, {
+            mode: 'markdown',
+            lineNumbers: true,
+            lineWrapping: true
+        });
+    const reasonCodeEditor = typeof CodeMirror === 'undefined'
+        ? null
+        : CodeMirror.fromTextArea(fRaisonnementCode, {
+            mode: 'markdown',
+            lineNumbers: true,
+            lineWrapping: true,
+            readOnly: true
+        });
     const commentPreview = document.getElementById('commentPreview');
     const fReponse = document.getElementById('field-reponse');
     const qDetails = document.getElementById('question-details');
@@ -422,7 +449,13 @@
         previewTab.classList.toggle('active', !markdownActive);
         markdownTab.setAttribute('aria-selected', String(markdownActive));
         previewTab.setAttribute('aria-selected', String(!markdownActive));
-        if (!markdownActive) renderMarkdown(commentPreview, fCommentaire.value);
+        if (commentCodeEditor) {
+            commentCodeEditor.getWrapperElement().style.display = markdownActive ? '' : 'none';
+            if (markdownActive) commentCodeEditor.refresh();
+        }
+        if (!markdownActive) {
+            renderMarkdown(commentPreview, commentCodeEditor ? commentCodeEditor.getValue() : fCommentaire.value);
+        }
     }
 
     function setReasonMarkdownView(view) {
@@ -435,6 +468,10 @@
         previewTab.classList.toggle('active', !markdownActive);
         markdownTab.setAttribute('aria-selected', String(markdownActive));
         previewTab.setAttribute('aria-selected', String(!markdownActive));
+        if (reasonCodeEditor) {
+            reasonCodeEditor.getWrapperElement().style.display = markdownActive ? '' : 'none';
+            if (markdownActive) reasonCodeEditor.refresh();
+        }
     }
 
     // Init
@@ -450,11 +487,20 @@
         document.getElementById('commentPreviewTab').addEventListener('click', () => setCommentMarkdownView('preview'));
         document.getElementById('reasonMarkdownTab').addEventListener('click', () => setReasonMarkdownView('markdown'));
         document.getElementById('reasonPreviewTab').addEventListener('click', () => setReasonMarkdownView('preview'));
-        fCommentaire.addEventListener('input', () => {
-            if (!document.getElementById('commentPreview').classList.contains('d-none')) {
-                renderMarkdown(commentPreview, fCommentaire.value);
-            }
-        });
+        if (commentCodeEditor) {
+            commentCodeEditor.on('change', () => {
+                if (!document.getElementById('commentPreview').classList.contains('d-none')) {
+                    renderMarkdown(commentPreview, commentCodeEditor.getValue());
+                }
+                updateLocalState();
+            });
+        } else {
+            fCommentaire.addEventListener('input', () => {
+                if (!document.getElementById('commentPreview').classList.contains('d-none')) {
+                    renderMarkdown(commentPreview, fCommentaire.value);
+                }
+            });
+        }
         setCommentMarkdownView('preview');
         setReasonMarkdownView('preview');
 
@@ -626,9 +672,11 @@
         questionSelect.innerHTML = '<option value="">Sélectionner une copie d\'abord</option>';
         questionSelect.disabled = true;
         fReponse.value = "";
-        fCommentaire.value = "";
+        if (commentCodeEditor) commentCodeEditor.setValue("");
+        else fCommentaire.value = "";
         fRaisonnement.innerHTML = "";
-        fRaisonnementCode.value = "";
+        if (reasonCodeEditor) reasonCodeEditor.setValue("");
+        else fRaisonnementCode.value = "";
         fNote.value = "";
         fNote.min = "0";
         fNote.removeAttribute("max");
@@ -718,7 +766,9 @@
         }
 
         row['note'] = fNote.value;
-        row['commentaires eventuels du correcteur'] = fCommentaire.value;
+        row['commentaires eventuels du correcteur'] = commentCodeEditor
+            ? commentCodeEditor.getValue()
+            : fCommentaire.value;
         row['reponses etudiant'] = fReponse.value;
         row['nbre de bonnes reponses si QCM'] = fBonnes.value;
         row['nbre de mauvaises reponses si QCM'] = fMauvaises.value;
@@ -882,11 +932,15 @@
         qcmFields.forEach(el => el.style.display = isQCM ? 'block' : 'none');
 
         fNote.value = row['note'] || "";
-        fCommentaire.value = row['commentaires eventuels du correcteur'] || "";
+        const commentValue = row['commentaires eventuels du correcteur'] || "";
+        if (commentCodeEditor) commentCodeEditor.setValue(commentValue);
+        else fCommentaire.value = commentValue;
         fReponse.value = row['reponses etudiant'] || "";
-        fRaisonnementCode.value = row['raisonnement_llm'] || "";
-        renderMarkdown(fRaisonnement, fRaisonnementCode.value);
-        renderMarkdown(commentPreview, fCommentaire.value);
+        const reasonValue = row['raisonnement_llm'] || "";
+        if (reasonCodeEditor) reasonCodeEditor.setValue(reasonValue);
+        else fRaisonnementCode.value = reasonValue;
+        renderMarkdown(fRaisonnement, reasonValue);
+        renderMarkdown(commentPreview, commentValue);
 
         if (isQCM) {
             fBonnes.value = row['nbre de bonnes reponses si QCM'] || "";

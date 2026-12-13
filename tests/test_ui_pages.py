@@ -186,6 +186,16 @@ def test_console_copy_control(client, page):
 
 
 class TestVerifyCorrectionPage:
+    def test_markdown_fields_use_codemirror(self, client):
+        content = client.get("/verify").get_data(as_text=True)
+        assert "/cdn/codemirror/codemirror.min.css" in content
+        assert "/cdn/codemirror/codemirror.min.js" in content
+        assert "CodeMirror.fromTextArea(fCommentaire" in content
+        assert "CodeMirror.fromTextArea(fRaisonnementCode" in content
+        assert "mode: 'markdown'" in content
+        assert ">Éditer</button>" in content
+        assert ">Aperçu</button>" in content
+
     def test_copy_navigation_uses_previous_and_next_options(self, client):
         """The correction validator exposes bounded copy navigation controls."""
         content = client.get("/verify").get_data(as_text=True)
