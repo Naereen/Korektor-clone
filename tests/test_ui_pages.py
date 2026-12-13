@@ -71,7 +71,7 @@ class TestVerifyOcrPage:
     def test_displays_rebuild_time_near_student(self, client):
         content = client.get("/verify_ocr").get_data(as_text=True)
         assert 'id="ocr-built-at"' in content
-        assert 'showOcrBuiltAt(data.built_at);' in content
+        assert "showOcrBuiltAt(data.built_at);" in content
 
     def test_markdown_editor_uses_codemirror(self, client):
         """Ensure OCR text editing uses CodeMirror in Markdown mode."""
@@ -198,14 +198,20 @@ class TestVerifyCorrectionPage:
         assert "let retainedQuestionId = null;" in content
         assert "let retainedQuestionIndex = -1;" in content
         assert "populateQuestionsMap(retainedQuestionId, retainedQuestionIndex);" in content
-        assert "function populateQuestionsMap(preferredQuestionId = retainedQuestionId, preferredQuestionIndex = retainedQuestionIndex)" in content
-        assert "[...questionSelect.options].findIndex(option => option.value === preferredQuestionId)" in content
+        assert (
+            "function populateQuestionsMap(preferredQuestionId = retainedQuestionId, preferredQuestionIndex = retainedQuestionIndex)"
+            in content
+        )
+        assert (
+            "[...questionSelect.options].findIndex(option => option.value === preferredQuestionId)"
+            in content
+        )
         assert "Math.min(preferredQuestionIndex, questionSelect.options.length - 1)" in content
 
     def test_displays_llm_time_near_student(self, client):
         content = client.get("/verify").get_data(as_text=True)
         assert 'id="correction-built-at"' in content
-        assert 'row.date_correction_llm' in content
+        assert "row.date_correction_llm" in content
 
     def test_finish_action_advances_to_bilan(self, client):
         """Ensure correction review saves before advancing to the dashboard."""

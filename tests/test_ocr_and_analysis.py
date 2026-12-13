@@ -88,9 +88,12 @@ def test_extract_copy_recalculates_pages_when_forced(monkeypatch, tmp_path):
     )
 
     inference_events = []
-    assert batch_extraction.extract_copy(
-        1, str(tmp_path), force=True, inference_callback=inference_events.append
-    ) is True
+    assert (
+        batch_extraction.extract_copy(
+            1, str(tmp_path), force=True, inference_callback=inference_events.append
+        )
+        is True
+    )
     assert inference_events == [True, False]
     assert (copy_dir / "page01.md").read_text(encoding="utf-8") == "new"
     assert "new" in (copy_dir / "extraction.md").read_text(encoding="utf-8")
@@ -103,7 +106,9 @@ def test_extract_copy_recalculates_pages_when_forced(monkeypatch, tmp_path):
 
     from correct_ai import llm_providers
 
-    monkeypatch.setattr(batch_extraction, "ask_llm_with_user_content", llm_providers.ask_llm_with_user_content)
+    monkeypatch.setattr(
+        batch_extraction, "ask_llm_with_user_content", llm_providers.ask_llm_with_user_content
+    )
     monkeypatch.setattr(llm_providers.requests, "post", timeout)
     inference_events.clear()
     batch_extraction.extract_copy(
@@ -129,15 +134,16 @@ def test_extract_copy_recalculates_pages_when_forced(monkeypatch, tmp_path):
 
     monkeypatch.setattr(batch_extraction.requests, "post", recover_on_second_attempt)
     inference_events.clear()
-    assert batch_extraction.extract_copy(
-        1, str(tmp_path), force=True, inference_callback=inference_events.append
-    ) is True
+    assert (
+        batch_extraction.extract_copy(
+            1, str(tmp_path), force=True, inference_callback=inference_events.append
+        )
+        is True
+    )
     assert recovery_calls == [30, 30]
     assert inference_events == [True, False, True, False]
     assert (copy_dir / "page01.md").read_text(encoding="utf-8") == "new"
-    assert "ÉCHEC D'EXTRACTION" not in (copy_dir / "extraction.md").read_text(
-        encoding="utf-8"
-    )
+    assert "ÉCHEC D'EXTRACTION" not in (copy_dir / "extraction.md").read_text(encoding="utf-8")
 
 
 def test_extract_copy_stops_before_processing(tmp_path):

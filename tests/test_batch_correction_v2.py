@@ -28,7 +28,6 @@ from correct_ai.batch_correction_v2 import (
     correct_copy_incremental_mock,
     parse_llm_response,
 )
-from correct_ai.llm_providers import ProviderConfig
 from correct_ai.database import (
     get_bareme,
     get_corrige,
@@ -43,6 +42,7 @@ from correct_ai.database import (
     load_sujet,
     save_correction,
 )
+from correct_ai.llm_providers import ProviderConfig
 from correct_ai.prompt_builder import build_incremental_prompt
 
 # =============================================================================
@@ -324,12 +324,9 @@ def test_unusable_llm_response_does_not_mark_copy_corrected(test_db_with_full_da
 
 def test_correct_copy_returns_ignored_for_existing_corrections(test_db_with_full_data):
     db, project_dir = test_db_with_full_data
-    bareme_ids = [
-        row[0] for row in db.execute("SELECT id FROM bareme").fetchall()
-    ]
+    bareme_ids = [row[0] for row in db.execute("SELECT id FROM bareme").fetchall()]
     db.executemany(
-        "INSERT INTO corrections (copie_id, bareme_id, reponse_etudiant) "
-        "VALUES (?, ?, ?)",
+        "INSERT INTO corrections (copie_id, bareme_id, reponse_etudiant) " "VALUES (?, ?, ?)",
         [(1, bareme_id, "déjà corrigée") for bareme_id in bareme_ids],
     )
     db.commit()
@@ -339,9 +336,7 @@ def test_correct_copy_returns_ignored_for_existing_corrections(test_db_with_full
     assert status is CopyCorrectionStatus.IGNORED
 
 
-def test_correct_copy_returns_no_response_for_empty_llm_answer(
-    test_db_with_full_data, monkeypatch
-):
+def test_correct_copy_returns_no_response_for_empty_llm_answer(test_db_with_full_data, monkeypatch):
     db, project_dir = test_db_with_full_data
     from correct_ai import llm_providers
 
@@ -390,9 +385,7 @@ def test_correct_copy_returns_cancelled_before_llm_call(test_db_with_full_data, 
     assert status is CopyCorrectionStatus.CANCELLED
 
 
-def test_correct_copy_returns_incomplete_for_partial_rubric(
-    test_db_with_full_data, monkeypatch
-):
+def test_correct_copy_returns_incomplete_for_partial_rubric(test_db_with_full_data, monkeypatch):
     db, project_dir = test_db_with_full_data
     from correct_ai import llm_providers
 

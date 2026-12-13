@@ -174,9 +174,7 @@ def crop_and_annotate_question_locations(
     try:
         crops: List[Image.Image] = []
         with TemporaryDirectory() as temp_dir:
-            for index, location in enumerate(
-                sorted(locations, key=_location_page_sort_key)
-            ):
+            for index, location in enumerate(sorted(locations, key=_location_page_sort_key)):
                 page_number = location.get("page")
                 if type(page_number) is not int or page_number not in page_image_paths:
                     continue

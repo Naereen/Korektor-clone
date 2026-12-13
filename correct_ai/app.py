@@ -40,7 +40,16 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import pymupdf
-from flask import Flask, jsonify, redirect, render_template, request, send_file, send_from_directory, url_for
+from flask import (
+    Flask,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    send_from_directory,
+    url_for,
+)
 from pypdf import PdfReader, PdfWriter
 
 # Import local modules when the file is launched directly.
@@ -147,8 +156,12 @@ class ProjectConfig:
                         self.header_ratio = 0.15
                     self.header_ratio = max(0.0, min(0.5, self.header_ratio))
                     try:
-                        self.left_margin_ratio = max(0.0, min(0.5, float(data.get("left_margin_ratio", 0.0))))
-                        self.right_margin_ratio = max(0.0, min(0.5, float(data.get("right_margin_ratio", 0.0))))
+                        self.left_margin_ratio = max(
+                            0.0, min(0.5, float(data.get("left_margin_ratio", 0.0)))
+                        )
+                        self.right_margin_ratio = max(
+                            0.0, min(0.5, float(data.get("right_margin_ratio", 0.0)))
+                        )
                     except (TypeError, ValueError):
                         self.left_margin_ratio = 0.0
                         self.right_margin_ratio = 0.0
@@ -224,7 +237,9 @@ app.logger.propagate = False
 
 for handler in app.logger.handlers:
     handler.setFormatter(
-        logging.Formatter("[%(asctime)s] %(levelname)s in %(module)s: %(message)s", "%Y-%m-%d %H:%M:%S")
+        logging.Formatter(
+            "[%(asctime)s] %(levelname)s in %(module)s: %(message)s", "%Y-%m-%d %H:%M:%S"
+        )
     )
 
 with closing(get_db(config.project_dir)) as startup_db:
@@ -248,14 +263,18 @@ def get_repository_context():
         "repository_url": "https://github.com/Naereen/Korektor-clone",
     }
     try:
-        commit = subprocess.run(
-            ["git", "log", "-1", "--format=%h%x1f%s%x1f%ad", "--date=iso-strict"],
-            cwd=APP_ROOT,
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=2,
-        ).stdout.strip().split("\x1f")
+        commit = (
+            subprocess.run(
+                ["git", "log", "-1", "--format=%h%x1f%s%x1f%ad", "--date=iso-strict"],
+                cwd=APP_ROOT,
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=2,
+            )
+            .stdout.strip()
+            .split("\x1f")
+        )
         remote = subprocess.run(
             ["git", "remote", "get-url", "origin"],
             cwd=APP_ROOT,
@@ -553,12 +572,16 @@ def api_bareme_editor():
 
     revision = hashlib.sha256(raw).hexdigest()
     if request.method == "GET":
-        return jsonify({
-            "fields": fields,
-            "rows": rows,
-            "revision": revision,
-            "built_at": datetime.fromtimestamp(os.path.getmtime(path), timezone.utc).isoformat(),
-        })
+        return jsonify(
+            {
+                "fields": fields,
+                "rows": rows,
+                "revision": revision,
+                "built_at": datetime.fromtimestamp(
+                    os.path.getmtime(path), timezone.utc
+                ).isoformat(),
+            }
+        )
 
     data = request.get_json(silent=True)
     if not isinstance(data, dict) or data.get("revision") != revision:
@@ -621,7 +644,9 @@ def api_bareme_editor():
                 database.begin_immediate(db)
                 old_questions = db.execute("SELECT id, question FROM bareme").fetchall()
                 new_questions = {row["question"].strip() for row in incoming}
-                removed = [entry for entry in old_questions if entry["question"] not in new_questions]
+                removed = [
+                    entry for entry in old_questions if entry["question"] not in new_questions
+                ]
                 for entry in removed:
                     if db.execute(
                         "SELECT 1 FROM corrections WHERE bareme_id = ? LIMIT 1", (entry["id"],)
@@ -629,7 +654,9 @@ def api_bareme_editor():
                         database.rollback_transaction(db)
                         return (
                             jsonify(
-                                {"error": f"La question {entry['question']} a déjà des corrections."}
+                                {
+                                    "error": f"La question {entry['question']} a déjà des corrections."
+                                }
                             ),
                             409,
                         )
@@ -774,7 +801,7 @@ def _read_student_roster():
     indexes = _student_column_indexes(headers)
     entries = []
     for values in reader:
-        values = values[:len(headers)] + [""] * max(0, len(headers) - len(values))
+        values = values[: len(headers)] + [""] * max(0, len(headers) - len(values))
         student_id = values[indexes["id"]].strip()
         name = values[indexes["name"]].strip()
         if not student_id or not name:
@@ -807,8 +834,12 @@ def _write_student_roster(prefix, headers, delimiter, rows):
     temp_path = None
     try:
         with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", newline="", dir=os.path.dirname(csv_path),
-            prefix=".students-", delete=False,
+            mode="w",
+            encoding="utf-8",
+            newline="",
+            dir=os.path.dirname(csv_path),
+            prefix=".students-",
+            delete=False,
         ) as roster_file:
             temp_path = roster_file.name
             roster_file.write(prefix)
@@ -839,7 +870,10 @@ def _student_from_payload(data) -> tuple[Student | None, str | None]:
             return None, f"Le champ {field} dépasse {limit} caractères."
 
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", values["id"]):
-        return None, "L’identifiant doit contenir 1 à 64 lettres, chiffres, points, tirets ou tirets bas."
+        return (
+            None,
+            "L’identifiant doit contenir 1 à 64 lettres, chiffres, points, tirets ou tirets bas.",
+        )
     if not values["name"] or not values["firstname"]:
         return None, "Le nom et le prénom sont obligatoires."
     if values["email"] and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", values["email"]):
@@ -877,7 +911,9 @@ def api_students():
         try:
             entries = _read_student_roster()[4]
             students = [student.to_dict() for student, _ in entries]
-            students.sort(key=lambda student: (student["name"].casefold(), student["firstname"].casefold()))
+            students.sort(
+                key=lambda student: (student["name"].casefold(), student["firstname"].casefold())
+            )
             return jsonify(students)
         except (OSError, ValueError, csv.Error):
             app.logger.exception("Impossible de lire la liste des étudiants")
@@ -1254,7 +1290,9 @@ class BatchJob:
                                 stop_callback=check_stop,
                                 force=force,
                                 inference_callback=lambda active: (
-                                    self.inference_started() if active else self.inference_finished()
+                                    self.inference_started()
+                                    if active
+                                    else self.inference_finished()
                                 ),
                             )
 
@@ -1269,14 +1307,22 @@ class BatchJob:
                         db = get_db(project_dir)
                         try:
                             from database import init_db
+
                             init_db(db)
                             from database import load_all_extractions
+
                             load_all_extractions(db, project_dir)
                             from database import load_bareme, load_corrige, load_sujet
 
-                            sujet_exists = db.execute("SELECT COUNT(*) FROM sujet").fetchone()[0] > 0
-                            corrige_exists = db.execute("SELECT COUNT(*) FROM corrige").fetchone()[0] > 0
-                            bareme_exists = db.execute("SELECT COUNT(*) FROM bareme").fetchone()[0] > 0
+                            sujet_exists = (
+                                db.execute("SELECT COUNT(*) FROM sujet").fetchone()[0] > 0
+                            )
+                            corrige_exists = (
+                                db.execute("SELECT COUNT(*) FROM corrige").fetchone()[0] > 0
+                            )
+                            bareme_exists = (
+                                db.execute("SELECT COUNT(*) FROM bareme").fetchone()[0] > 0
+                            )
 
                             sujet_path = os.path.join(project_dir, "sujet.md")
                             corrige_path = os.path.join(project_dir, "corrige.md")
@@ -1292,11 +1338,18 @@ class BatchJob:
                                         sujet_content = f.read()
                                 load_bareme(db, bareme_path, sujet_content)
 
-                            sujet_exists = db.execute("SELECT COUNT(*) FROM sujet").fetchone()[0] > 0
-                            corrige_exists = db.execute("SELECT COUNT(*) FROM corrige").fetchone()[0] > 0
-                            bareme_exists = db.execute("SELECT COUNT(*) FROM bareme").fetchone()[0] > 0
+                            sujet_exists = (
+                                db.execute("SELECT COUNT(*) FROM sujet").fetchone()[0] > 0
+                            )
+                            corrige_exists = (
+                                db.execute("SELECT COUNT(*) FROM corrige").fetchone()[0] > 0
+                            )
+                            bareme_exists = (
+                                db.execute("SELECT COUNT(*) FROM bareme").fetchone()[0] > 0
+                            )
                             bareme_count = db.execute("SELECT COUNT(*) FROM bareme").fetchone()[0]
                             from llm_providers import get_provider
+
                             provider = get_provider()
                         finally:
                             db.close()
@@ -1311,7 +1364,9 @@ class BatchJob:
                                     print(">>> Interruption demandée par l'utilisateur.")
                                     break
                                 if not database.is_project_key_current(project_dir, captured_key):
-                                    raise RuntimeError("Projet changé pendant le lot de correction.")
+                                    raise RuntimeError(
+                                        "Projet changé pendant le lot de correction."
+                                    )
 
                                 check_db = get_db(project_dir)
                                 try:
@@ -1343,7 +1398,9 @@ class BatchJob:
                                     test_mode=False,
                                     force=force,
                                     inference_callback=lambda active: (
-                                        self.inference_started() if active else self.inference_finished()
+                                        self.inference_started()
+                                        if active
+                                        else self.inference_finished()
                                     ),
                                 )
 
@@ -1658,7 +1715,12 @@ def save_split_header_ratio():
     except (TypeError, ValueError):
         return jsonify({"success": False, "error": "Le pourcentage doit être numérique"}), 400
     if not 0 <= header_ratio <= 0.5:
-        return jsonify({"success": False, "error": "Le pourcentage doit être compris entre 0 et 50 %"}), 400
+        return (
+            jsonify(
+                {"success": False, "error": "Le pourcentage doit être compris entre 0 et 50 %"}
+            ),
+            400,
+        )
 
     def parse_margin(name, fallback):
         raw = data.get(name, fallback)
@@ -1673,18 +1735,25 @@ def save_split_header_ratio():
         left_margin_ratio = parse_margin("left_margin_ratio", config.left_margin_ratio)
         right_margin_ratio = parse_margin("right_margin_ratio", config.right_margin_ratio)
     except (TypeError, ValueError):
-        return jsonify({"success": False, "error": "Les marges doivent être comprises entre 0 et 50 %"}), 400
+        return (
+            jsonify(
+                {"success": False, "error": "Les marges doivent être comprises entre 0 et 50 %"}
+            ),
+            400,
+        )
 
     config.header_ratio = header_ratio
     config.left_margin_ratio = left_margin_ratio
     config.right_margin_ratio = right_margin_ratio
     config.save()
-    return jsonify({
-        "success": True,
-        "header_ratio": config.header_ratio,
-        "left_margin_ratio": config.left_margin_ratio,
-        "right_margin_ratio": config.right_margin_ratio,
-    })
+    return jsonify(
+        {
+            "success": True,
+            "header_ratio": config.header_ratio,
+            "left_margin_ratio": config.left_margin_ratio,
+            "right_margin_ratio": config.right_margin_ratio,
+        }
+    )
 
 
 @app.route("/api/split/thumbnail/<int:page_num>")
@@ -1750,16 +1819,36 @@ def split_process():
             try:
                 default_header_ratio = float(default_header_ratio)
             except (TypeError, ValueError):
-                return jsonify({"success": False, "error": "Le pourcentage doit être numérique"}), 400
+                return (
+                    jsonify({"success": False, "error": "Le pourcentage doit être numérique"}),
+                    400,
+                )
             if not 0 <= default_header_ratio <= 0.5:
-                return jsonify({"success": False, "error": "Le pourcentage doit être compris entre 0 et 50 %"}), 400
+                return (
+                    jsonify(
+                        {
+                            "success": False,
+                            "error": "Le pourcentage doit être compris entre 0 et 50 %",
+                        }
+                    ),
+                    400,
+                )
             copies_config = {}
             default_banner_height = None
             try:
-                default_left_margin_ratio = float(cards[0].get("left_margin_ratio", 0.0)) if cards else 0.0
-                default_right_margin_ratio = float(cards[0].get("right_margin_ratio", 0.0)) if cards else 0.0
+                default_left_margin_ratio = (
+                    float(cards[0].get("left_margin_ratio", 0.0)) if cards else 0.0
+                )
+                default_right_margin_ratio = (
+                    float(cards[0].get("right_margin_ratio", 0.0)) if cards else 0.0
+                )
             except (TypeError, ValueError):
-                return jsonify({"success": False, "error": "Les marges verticales doivent être numériques"}), 400
+                return (
+                    jsonify(
+                        {"success": False, "error": "Les marges verticales doivent être numériques"}
+                    ),
+                    400,
+                )
         elif isinstance(data, dict):
             cards = data.get("cards", data.get("assignments", []))
             copies_config = data.get("copies_config", {})
@@ -1769,20 +1858,55 @@ def split_process():
             if isinstance(raw_default_banner_height, bool) or not isinstance(
                 raw_default_banner_height, (int, float, str)
             ):
-                return jsonify({"success": False, "error": "La hauteur du bandeau doit être numérique"}), 400
+                return (
+                    jsonify(
+                        {"success": False, "error": "La hauteur du bandeau doit être numérique"}
+                    ),
+                    400,
+                )
             try:
                 default_banner_height = float(str(raw_default_banner_height))
             except (TypeError, ValueError):
-                return jsonify({"success": False, "error": "La hauteur du bandeau doit être numérique"}), 400
+                return (
+                    jsonify(
+                        {"success": False, "error": "La hauteur du bandeau doit être numérique"}
+                    ),
+                    400,
+                )
             if default_banner_height < 0:
-                return jsonify({"success": False, "error": "La hauteur du bandeau doit être positive"}), 400
+                return (
+                    jsonify(
+                        {"success": False, "error": "La hauteur du bandeau doit être positive"}
+                    ),
+                    400,
+                )
             try:
-                default_left_margin_ratio = float(data.get("default_left_margin_ratio", config.left_margin_ratio))
-                default_right_margin_ratio = float(data.get("default_right_margin_ratio", config.right_margin_ratio))
+                default_left_margin_ratio = float(
+                    data.get("default_left_margin_ratio", config.left_margin_ratio)
+                )
+                default_right_margin_ratio = float(
+                    data.get("default_right_margin_ratio", config.right_margin_ratio)
+                )
             except (TypeError, ValueError):
-                return jsonify({"success": False, "error": "Les marges verticales doivent être numériques"}), 400
-            if not 0 <= default_left_margin_ratio <= 0.5 or not 0 <= default_right_margin_ratio <= 0.5:
-                return jsonify({"success": False, "error": "Les marges verticales doivent être comprises entre 0 et 50 %"}), 400
+                return (
+                    jsonify(
+                        {"success": False, "error": "Les marges verticales doivent être numériques"}
+                    ),
+                    400,
+                )
+            if (
+                not 0 <= default_left_margin_ratio <= 0.5
+                or not 0 <= default_right_margin_ratio <= 0.5
+            ):
+                return (
+                    jsonify(
+                        {
+                            "success": False,
+                            "error": "Les marges verticales doivent être comprises entre 0 et 50 %",
+                        }
+                    ),
+                    400,
+                )
             default_header_ratio = None
         else:
             return jsonify({"success": False, "error": "Format de données invalide"}), 400
@@ -1862,29 +1986,87 @@ def split_process():
                         filename, copies_config.get(filename.removesuffix(".pdf"), {})
                     )
                     if not isinstance(copy_settings, dict):
-                        return jsonify({"success": False, "error": f"Configuration invalide pour {filename}"}), 400
+                        return (
+                            jsonify(
+                                {
+                                    "success": False,
+                                    "error": f"Configuration invalide pour {filename}",
+                                }
+                            ),
+                            400,
+                        )
                     raw_height = copy_settings.get("banner_height", default_banner_height)
                     try:
                         banner_height = float(raw_height)
                     except (TypeError, ValueError):
-                        return jsonify({"success": False, "error": f"Hauteur invalide pour {filename}"}), 400
+                        return (
+                            jsonify(
+                                {"success": False, "error": f"Hauteur invalide pour {filename}"}
+                            ),
+                            400,
+                        )
                     if banner_height < 0:
-                        return jsonify({"success": False, "error": f"Hauteur invalide pour {filename}"}), 400
+                        return (
+                            jsonify(
+                                {"success": False, "error": f"Hauteur invalide pour {filename}"}
+                            ),
+                            400,
+                        )
                     try:
-                        left_margin_ratio = float(copy_settings.get("left_margin_ratio", default_left_margin_ratio))
-                        right_margin_ratio = float(copy_settings.get("right_margin_ratio", default_right_margin_ratio))
+                        left_margin_ratio = float(
+                            copy_settings.get("left_margin_ratio", default_left_margin_ratio)
+                        )
+                        right_margin_ratio = float(
+                            copy_settings.get("right_margin_ratio", default_right_margin_ratio)
+                        )
                         left_margin_width = copy_settings.get("left_margin_width")
-                        left_margin_width = float(left_margin_width) if left_margin_width is not None else None
+                        left_margin_width = (
+                            float(left_margin_width) if left_margin_width is not None else None
+                        )
                         right_margin_width = copy_settings.get("right_margin_width")
-                        right_margin_width = float(right_margin_width) if right_margin_width is not None else None
+                        right_margin_width = (
+                            float(right_margin_width) if right_margin_width is not None else None
+                        )
                     except (TypeError, ValueError):
-                        return jsonify({"success": False, "error": f"Marge verticale invalide pour {filename}"}), 400
+                        return (
+                            jsonify(
+                                {
+                                    "success": False,
+                                    "error": f"Marge verticale invalide pour {filename}",
+                                }
+                            ),
+                            400,
+                        )
                     if not 0 <= left_margin_ratio <= 0.5 or not 0 <= right_margin_ratio <= 0.5:
-                        return jsonify({"success": False, "error": f"Marge verticale invalide pour {filename}"}), 400
+                        return (
+                            jsonify(
+                                {
+                                    "success": False,
+                                    "error": f"Marge verticale invalide pour {filename}",
+                                }
+                            ),
+                            400,
+                        )
                     if left_margin_width is not None and left_margin_width < 0:
-                        return jsonify({"success": False, "error": f"Marge gauche invalide pour {filename}"}), 400
+                        return (
+                            jsonify(
+                                {
+                                    "success": False,
+                                    "error": f"Marge gauche invalide pour {filename}",
+                                }
+                            ),
+                            400,
+                        )
                     if right_margin_width is not None and right_margin_width < 0:
-                        return jsonify({"success": False, "error": f"Marge droite invalide pour {filename}"}), 400
+                        return (
+                            jsonify(
+                                {
+                                    "success": False,
+                                    "error": f"Marge droite invalide pour {filename}",
+                                }
+                            ),
+                            400,
+                        )
                 else:
                     banner_height = None
                     left_margin_ratio = default_left_margin_ratio
@@ -1908,7 +2090,11 @@ def split_process():
                     # Header mask & Numbering
                     segment_first_page = new_doc[total_pages]
                     rect = segment_first_page.rect
-                    header_size = banner_height if banner_height is not None else rect.height * default_header_ratio
+                    header_size = (
+                        banner_height
+                        if banner_height is not None
+                        else rect.height * default_header_ratio
+                    )
                     header_rect = pymupdf.Rect(0, 0, rect.width, min(rect.height, header_size))
 
                     shape = segment_first_page.new_shape()
@@ -1922,9 +2108,7 @@ def split_process():
                         else rect.width * left_margin_ratio
                     )
                     if left_width > 0:
-                        left_rect = pymupdf.Rect(
-                            0, 0, min(rect.width, left_width), rect.height
-                        )
+                        left_rect = pymupdf.Rect(0, 0, min(rect.width, left_width), rect.height)
                         left_shape = segment_first_page.new_shape()
                         left_shape.draw_rect(left_rect)
                         left_shape.finish(color=(1, 1, 1), fill=(1, 1, 1))
@@ -2046,7 +2230,9 @@ def api_student_pdf(copie_id):
         if copy is None:
             return jsonify({"error": f"Copie {copie_id} introuvable"}), 404
 
-        pdf_path = Path(config.get_path("exports_pdf", f"Rapport_long_copie_{copie_id:02d}.pdf")).resolve()
+        pdf_path = Path(
+            config.get_path("exports_pdf", f"Rapport_long_copie_{copie_id:02d}.pdf")
+        ).resolve()
         if request.args.get("refresh") == "1" or not pdf_path.is_file():
             pdf_path.parent.mkdir(parents=True, exist_ok=True)
             generate_student_pdf(
@@ -2990,7 +3176,8 @@ def get_ocr_pages(copie_id):
     extraction_path = os.path.join(copy_dir, "extraction.md")
     built_at = (
         datetime.fromtimestamp(os.path.getmtime(extraction_path), timezone.utc).isoformat()
-        if os.path.isfile(extraction_path) else None
+        if os.path.isfile(extraction_path)
+        else None
     )
     pages = {}
 
@@ -3087,7 +3274,9 @@ def rebuild_extraction(copie_id):
             {
                 "success": True,
                 "message": f"extraction.md regénérée avec {len(parts)} pages",
-                "built_at": datetime.fromtimestamp(os.path.getmtime(extraction_path), timezone.utc).isoformat(),
+                "built_at": datetime.fromtimestamp(
+                    os.path.getmtime(extraction_path), timezone.utc
+                ).isoformat(),
             }
         )
     except Exception as e:
@@ -3158,16 +3347,16 @@ def api_resume_correcteur_logs():
     log_path = Path(config.project_dir) / "logs" / "resume_correcteur.log"
     if request.method == "DELETE":
         with SUMMARY_LOGS_LOCK:
-            retained = [
-                entry for entry in SUMMARY_LOGS
-                if entry["project_key"] != project_key
-            ]
+            retained = [entry for entry in SUMMARY_LOGS if entry["project_key"] != project_key]
             SUMMARY_LOGS.clear()
             SUMMARY_LOGS.extend(retained)
         try:
             log_path.unlink(missing_ok=True)
         except OSError as error:
-            return jsonify({"success": False, "error": f"Impossible d'effacer le journal : {error}"}), 500
+            return (
+                jsonify({"success": False, "error": f"Impossible d'effacer le journal : {error}"}),
+                500,
+            )
         return jsonify({"success": True, "logs": []})
     entries = []
     try:
@@ -3179,24 +3368,32 @@ def api_resume_correcteur_logs():
                         if isinstance(entry, dict):
                             entries.append(entry)
                     except json.JSONDecodeError:
-                        entries.append({
-                            "timestamp": "", "level": "warning", "action": "journal",
-                            "message": "Ligne illisible dans resume_correcteur.log",
-                            "details": line.rstrip(),
-                        })
+                        entries.append(
+                            {
+                                "timestamp": "",
+                                "level": "warning",
+                                "action": "journal",
+                                "message": "Ligne illisible dans resume_correcteur.log",
+                                "details": line.rstrip(),
+                            }
+                        )
     except (OSError, UnicodeError) as error:
-        entries.append({
-            "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-            "level": "error", "action": "journal",
-            "message": f"Impossible de lire resume_correcteur.log : {error}",
-            "details": "",
-        })
+        entries.append(
+            {
+                "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "level": "error",
+                "action": "journal",
+                "message": f"Impossible de lire resume_correcteur.log : {error}",
+                "details": "",
+            }
+        )
     with SUMMARY_LOGS_LOCK:
         memory_entries = [
-            entry.copy() for entry in SUMMARY_LOGS
-            if entry["project_key"] == project_key
+            entry.copy() for entry in SUMMARY_LOGS if entry["project_key"] == project_key
         ]
-    seen = {(entry.get("timestamp"), entry.get("action"), entry.get("message")) for entry in entries}
+    seen = {
+        (entry.get("timestamp"), entry.get("action"), entry.get("message")) for entry in entries
+    }
     for entry in memory_entries:
         marker = (entry.get("timestamp"), entry.get("action"), entry.get("message"))
         if marker not in seen:
@@ -3225,33 +3422,64 @@ def api_resume_correcteur():
             for question in state["questions"]:
                 question.pop("inputs")
             state["project_key"] = _summary_project_key(project_dir)
-            _summary_log("debug", "chargement", f"{len(state['questions'])} questions disponibles", project_dir=project_dir)
+            _summary_log(
+                "debug",
+                "chargement",
+                f"{len(state['questions'])} questions disponibles",
+                project_dir=project_dir,
+            )
             return jsonify(state)
 
         data = request.get_json(silent=True)
-        if not isinstance(data, dict) or data.get("project_key") != _summary_project_key(project_dir):
-            _summary_log("warning", "génération", "Projet ou clé de projet invalide", project_dir=project_dir)
+        if not isinstance(data, dict) or data.get("project_key") != _summary_project_key(
+            project_dir
+        ):
+            _summary_log(
+                "warning", "génération", "Projet ou clé de projet invalide", project_dir=project_dir
+            )
             return jsonify({"error": "Le projet a changé ; rechargez la page."}), 409
         target = data.get("question_id")
         if target == "global":
             item = state["global"]
             if not item["pret"]:
-                _summary_log("warning", "synthèse globale", "Notes complètes ou synthèses de questions manquantes", project_dir=project_dir)
-                return jsonify({"error": "Des notes complètes ou des synthèses de questions manquent."}), 400
+                _summary_log(
+                    "warning",
+                    "synthèse globale",
+                    "Notes complètes ou synthèses de questions manquantes",
+                    project_dir=project_dir,
+                )
+                return (
+                    jsonify(
+                        {"error": "Des notes complètes ou des synthèses de questions manquent."}
+                    ),
+                    400,
+                )
             key = "global"
             action = "synthèse globale"
         elif isinstance(target, int) and not isinstance(target, bool):
             item = next((q for q in state["questions"] if q["id"] == target), None)
             if item is None:
-                _summary_log("warning", "génération", f"Question introuvable : ID {target}", project_dir=project_dir)
+                _summary_log(
+                    "warning",
+                    "génération",
+                    f"Question introuvable : ID {target}",
+                    project_dir=project_dir,
+                )
                 return jsonify({"error": "Question introuvable."}), 404
             if not item["nombre_commentaires"]:
-                _summary_log("warning", "génération", f"Aucun commentaire LLM pour {item['question']}", project_dir=project_dir)
+                _summary_log(
+                    "warning",
+                    "génération",
+                    f"Aucun commentaire LLM pour {item['question']}",
+                    project_dir=project_dir,
+                )
                 return jsonify({"error": "Aucun commentaire LLM pour cette question."}), 400
             key = f"question:{target}"
             action = f"synthèse {item['question']}"
         else:
-            _summary_log("warning", "génération", f"Question invalide : {target!r}", project_dir=project_dir)
+            _summary_log(
+                "warning", "génération", f"Question invalide : {target!r}", project_dir=project_dir
+            )
             return jsonify({"error": "Question invalide."}), 400
 
         inputs = item["inputs"]
@@ -3259,11 +3487,25 @@ def api_resume_correcteur():
         if "content" in data:
             content = data.get("content")
             if not isinstance(content, str) or not content.strip():
-                _summary_log("warning", action, "Contenu Markdown vide refusé", project_dir=project_dir)
+                _summary_log(
+                    "warning", action, "Contenu Markdown vide refusé", project_dir=project_dir
+                )
                 return jsonify({"error": "La synthèse ne peut pas être vide."}), 400
             if config.project_dir != project_dir:
-                _summary_log("warning", action, "Projet changé pendant l’enregistrement", project_dir=project_dir)
-                return jsonify({"error": "Le projet a changé pendant l’enregistrement ; rechargez la page."}), 409
+                _summary_log(
+                    "warning",
+                    action,
+                    "Projet changé pendant l’enregistrement",
+                    project_dir=project_dir,
+                )
+                return (
+                    jsonify(
+                        {
+                            "error": "Le projet a changé pendant l’enregistrement ; rechargez la page."
+                        }
+                    ),
+                    409,
+                )
             with database.project_lock(project_dir, "synthesis"):
                 with closing(get_db(project_dir)) as db:
                     database.begin_immediate(db)
@@ -3279,7 +3521,12 @@ def api_resume_correcteur():
                     except BaseException:
                         database.rollback_transaction(db)
                         raise
-            _summary_log("info", action, "Synthèse modifiée en Markdown et enregistrée", project_dir=project_dir)
+            _summary_log(
+                "info",
+                action,
+                "Synthèse modifiée en Markdown et enregistrée",
+                project_dir=project_dir,
+            )
             return jsonify({"success": True, "content": content.strip()})
 
         _summary_log("info", action, "Requête envoyée au fournisseur LLM", project_dir=project_dir)
@@ -3316,7 +3563,12 @@ def api_resume_correcteur():
             )
             return jsonify(classified.to_dict()), llm_error_http_status(classified)
         if not isinstance(feedback, str) or not feedback.strip():
-            _summary_log("error", action, "Le fournisseur LLM a renvoyé une réponse vide", project_dir=project_dir)
+            _summary_log(
+                "error",
+                action,
+                "Le fournisseur LLM a renvoyé une réponse vide",
+                project_dir=project_dir,
+            )
             empty_error = LLMProviderError(
                 category=LLMErrorCategory.EMPTY_RESPONSE,
                 message="Le fournisseur LLM a renvoyé une réponse vide.",
@@ -3328,15 +3580,33 @@ def api_resume_correcteur():
             return jsonify(empty_error.to_dict()), llm_error_http_status(empty_error)
 
         if config.project_dir != project_dir:
-            _summary_log("warning", action, "Projet changé pendant la génération", project_dir=project_dir)
-            return jsonify({"error": "Le projet a changé pendant la génération ; rechargez la page."}), 409
+            _summary_log(
+                "warning", action, "Projet changé pendant la génération", project_dir=project_dir
+            )
+            return (
+                jsonify({"error": "Le projet a changé pendant la génération ; rechargez la page."}),
+                409,
+            )
         latest = _summary_snapshot(project_dir)
-        current_item = latest["global"] if key == "global" else next(
-            (q for q in latest["questions"] if q["id"] == target), None
+        current_item = (
+            latest["global"]
+            if key == "global"
+            else next((q for q in latest["questions"] if q["id"] == target), None)
         )
-        if current_item is None or corrector_summary.fingerprint(current_item["inputs"]) != source_hash:
-            _summary_log("warning", action, "Les données ont changé pendant la génération", project_dir=project_dir)
-            return jsonify({"error": "Les données ont changé pendant la génération ; réessayez."}), 409
+        if (
+            current_item is None
+            or corrector_summary.fingerprint(current_item["inputs"]) != source_hash
+        ):
+            _summary_log(
+                "warning",
+                action,
+                "Les données ont changé pendant la génération",
+                project_dir=project_dir,
+            )
+            return (
+                jsonify({"error": "Les données ont changé pendant la génération ; réessayez."}),
+                409,
+            )
         with database.project_lock(project_dir, "synthesis"):
             with closing(get_db(project_dir)) as db:
                 database.begin_immediate(db)
@@ -3352,7 +3622,9 @@ def api_resume_correcteur():
                 except BaseException:
                     database.rollback_transaction(db)
                     raise
-        _summary_log("info", action, "Synthèse enregistrée dans la base du projet", project_dir=project_dir)
+        _summary_log(
+            "info", action, "Synthèse enregistrée dans la base du projet", project_dir=project_dir
+        )
         return jsonify({"success": True})
     except Exception as error:
         provider_for_error = get_provider(config.inference_provider)
@@ -3375,18 +3647,20 @@ def api_resume_correcteur_pdf():
     project_name = config.project_name
     data = request.get_json(silent=True)
     if not isinstance(data, dict) or data.get("project_key") != _summary_project_key(project_dir):
-        _summary_log("warning", "rapport PDF", "Projet ou clé de projet invalide", project_dir=project_dir)
+        _summary_log(
+            "warning", "rapport PDF", "Projet ou clé de projet invalide", project_dir=project_dir
+        )
         return jsonify({"error": "Le projet a changé ; rechargez la page."}), 409
     try:
         _summary_log("info", "rapport PDF", "Compilation Typst démarrée", project_dir=project_dir)
         state = _summary_snapshot(project_dir)
         output = Path(project_dir) / "exports_pdf" / "Resume_correcteur.pdf"
-        corrector_pdf.generate_corrector_pdf(
-            state, project_name, output, project_dir=project_dir
-        )
+        corrector_pdf.generate_corrector_pdf(state, project_name, output, project_dir=project_dir)
         _summary_log("info", "rapport PDF", f"Rapport généré : {output}", project_dir=project_dir)
         return send_file(
-            output.resolve(), mimetype="application/pdf", as_attachment=True,
+            output.resolve(),
+            mimetype="application/pdf",
+            as_attachment=True,
             download_name="Resume_correcteur.pdf",
         )
     except Exception as error:
@@ -3427,6 +3701,7 @@ def export_bilan_graphs():
 
     try:
         import binascii
+
         for graph in data["graphs"]:
             if not isinstance(graph, dict):
                 continue
@@ -3506,7 +3781,7 @@ def export_bilan_csv():
                 raw_score = max(0.0, min(20.0, float(score_out_of_twenty)))
                 transformed_score = max(
                     0.0,
-                    min(20.0, alpha * (raw_score ** gamma) + beta),
+                    min(20.0, alpha * (raw_score**gamma) + beta),
                 )
             writer.writerow(
                 [

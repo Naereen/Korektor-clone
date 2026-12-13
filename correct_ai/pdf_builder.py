@@ -11,8 +11,9 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
-import typst
 import matplotlib
+import typst
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
@@ -196,7 +197,7 @@ def _export_student_typst_source(
     template = TEMPLATE_PATH.read_text(encoding="utf-8")
     template = template.replace(
         '#let data-path = sys.inputs.at("report-data-path", default: none)\n'
-        '#let data = if data-path == none { default-data } else { json(data-path) }',
+        "#let data = if data-path == none { default-data } else { json(data-path) }",
         f'#let data-path = "{data_filename}"\n#let data = json(data-path)',
         1,
     )
@@ -216,9 +217,11 @@ def _performance_chart_path(rubric: list[sqlite3.Row], work_dir: Path) -> str:
     labels = [str(row["question"]) for row in rubric]
     maximums = [float(row["points"] or 0) for row in rubric]
     scores = [
-        float(row["note_prof"] if row["validee_par_prof"] else row["note_llm"])
-        if (row["note_prof"] if row["validee_par_prof"] else row["note_llm"]) is not None
-        else 0.0
+        (
+            float(row["note_prof"] if row["validee_par_prof"] else row["note_llm"])
+            if (row["note_prof"] if row["validee_par_prof"] else row["note_llm"]) is not None
+            else 0.0
+        )
         for row in rubric
     ]
     if not labels:
@@ -232,7 +235,7 @@ def _performance_chart_path(rubric: list[sqlite3.Row], work_dir: Path) -> str:
     ax.set_xticks(x, labels, rotation=45, ha="right")
     ax.set_ylabel("Points")
     ax.set_ylim(bottom=0)
-    ax.grid(axis="y", alpha=.22)
+    ax.grid(axis="y", alpha=0.22)
     ax.legend(loc="upper center", ncol=2, frameon=False)
     fig.tight_layout()
     path = work_dir / "performance-chart.png"

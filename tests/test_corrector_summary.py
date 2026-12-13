@@ -4,8 +4,8 @@ import json
 import sys
 from pathlib import Path
 
-import pytest
 import pymupdf
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "correct_ai"))
 
@@ -96,7 +96,12 @@ def test_summary_generation_and_invalidation(summary_project, monkeypatch):
     assert state["global"]["inputs"]["notes_totales"] == [4]
     assert state["global"]["inputs"]["copies_incompletes"] == 2
     assert not state["global"]["pret"]
-    assert client.post("/api/resume_correcteur", json={"project_key": key, "question_id": "global"}).status_code == 400
+    assert (
+        client.post(
+            "/api/resume_correcteur", json={"project_key": key, "question_id": "global"}
+        ).status_code
+        == 400
+    )
 
     for question_id in (1, 2, "global"):
         response = client.post(
@@ -121,7 +126,9 @@ def test_summary_generation_and_invalidation(summary_project, monkeypatch):
     assert state["global"]["inputs"]["notes_totales"] == [3.5]
 
     db = get_db(project)
-    db.execute("UPDATE corrections SET commentaire_llm = 'Modifié' WHERE copie_id = 1 AND bareme_id = 1")
+    db.execute(
+        "UPDATE corrections SET commentaire_llm = 'Modifié' WHERE copie_id = 1 AND bareme_id = 1"
+    )
     db.commit()
     db.close()
     state = client.get("/api/resume_correcteur").get_json()
@@ -135,10 +142,13 @@ def test_manual_markdown_summary_can_be_saved(summary_project, monkeypatch):
     client, _ = summary_project
     monkeypatch.setattr(app, "ask_llm", lambda *args, **kwargs: "Synthèse initiale")
     key = client.get("/api/resume_correcteur").get_json()["project_key"]
-    assert client.post(
-        "/api/resume_correcteur",
-        json={"project_key": key, "question_id": 1},
-    ).status_code == 200
+    assert (
+        client.post(
+            "/api/resume_correcteur",
+            json={"project_key": key, "question_id": 1},
+        ).status_code
+        == 200
+    )
 
     response = client.post(
         "/api/resume_correcteur",
@@ -151,10 +161,13 @@ def test_manual_markdown_summary_can_be_saved(summary_project, monkeypatch):
     assert response.status_code == 200
     state = client.get("/api/resume_correcteur").get_json()
     assert state["questions"][0]["resume"] == "**Synthèse éditée**\n\n- Point 1\n- Point 2"
-    assert client.post(
-        "/api/resume_correcteur",
-        json={"project_key": key, "question_id": 1, "content": "   "},
-    ).status_code == 400
+    assert (
+        client.post(
+            "/api/resume_correcteur",
+            json={"project_key": key, "question_id": 1, "content": "   "},
+        ).status_code
+        == 400
+    )
 
 
 def test_empty_comments_and_generation_errors(summary_project, monkeypatch):
@@ -167,10 +180,25 @@ def test_empty_comments_and_generation_errors(summary_project, monkeypatch):
     db.commit()
     db.close()
     key = client.get("/api/resume_correcteur").get_json()["project_key"]
-    assert client.post("/api/resume_correcteur", json={"project_key": key, "question_id": 1}).status_code == 400
-    assert client.post("/api/resume_correcteur", json={"project_key": "incorrect", "question_id": 2}).status_code == 409
+    assert (
+        client.post(
+            "/api/resume_correcteur", json={"project_key": key, "question_id": 1}
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/resume_correcteur", json={"project_key": "incorrect", "question_id": 2}
+        ).status_code
+        == 409
+    )
     monkeypatch.setattr(app, "ask_llm", lambda *args, **kwargs: "  ")
-    assert client.post("/api/resume_correcteur", json={"project_key": key, "question_id": 2}).status_code == 502
+    assert (
+        client.post(
+            "/api/resume_correcteur", json={"project_key": key, "question_id": 2}
+        ).status_code
+        == 502
+    )
     assert client.get("/api/resume_correcteur").get_json()["questions"][1]["resume"] is None
 
 
@@ -189,7 +217,12 @@ def test_changed_data_during_generation_is_not_saved(summary_project, monkeypatc
         return "Ancienne synthèse"
 
     monkeypatch.setattr(app, "ask_llm", modify_during_call)
-    assert client.post("/api/resume_correcteur", json={"project_key": key, "question_id": 1}).status_code == 409
+    assert (
+        client.post(
+            "/api/resume_correcteur", json={"project_key": key, "question_id": 1}
+        ).status_code
+        == 409
+    )
     assert client.get("/api/resume_correcteur").get_json()["questions"][0]["resume"] is None
 
 
@@ -203,12 +236,24 @@ def test_missing_comments_do_not_prevent_global_summary(summary_project, monkeyp
     db.commit()
     db.close()
     prompts = []
-    monkeypatch.setattr(app, "ask_llm", lambda provider, prompt, **kwargs: prompts.append(prompt) or "Résumé")
+    monkeypatch.setattr(
+        app, "ask_llm", lambda provider, prompt, **kwargs: prompts.append(prompt) or "Résumé"
+    )
     key = client.get("/api/resume_correcteur").get_json()["project_key"]
-    assert client.post("/api/resume_correcteur", json={"project_key": key, "question_id": 2}).status_code == 200
+    assert (
+        client.post(
+            "/api/resume_correcteur", json={"project_key": key, "question_id": 2}
+        ).status_code
+        == 200
+    )
     state = client.get("/api/resume_correcteur").get_json()
     assert state["global"]["pret"]
-    assert client.post("/api/resume_correcteur", json={"project_key": key, "question_id": "global"}).status_code == 200
+    assert (
+        client.post(
+            "/api/resume_correcteur", json={"project_key": key, "question_id": "global"}
+        ).status_code
+        == 200
+    )
     assert '"nombre_commentaires": 0' in prompts[-1]
     assert '"resume": null' in prompts[-1]
 
@@ -237,7 +282,11 @@ def test_summary_page_navigation(summary_project):
     response = client.get("/resume_correcteur")
     assert response.status_code == 200
     page = response.get_data(as_text=True)
-    assert page.index('href="/bilan"') < page.index('href="/resume_correcteur"') < page.index('href="/rapports"')
+    assert (
+        page.index('href="/bilan"')
+        < page.index('href="/resume_correcteur"')
+        < page.index('href="/rapports"')
+    )
     assert "Appréciation globale de la classe" in page
     assert 'id="downloadSummaryPdf"' in page
     assert 'id="summaryLogList"' in page
@@ -274,10 +323,16 @@ def test_question_statistics_use_final_available_notes(summary_project):
     client, project = summary_project
     stats = client.get("/api/resume_correcteur").get_json()["questions"]
     assert stats[0]["statistiques"] == {
-        "minimum": 0, "moyenne": 1, "maximum": 2, "nombre_notes": 2,
+        "minimum": 0,
+        "moyenne": 1,
+        "maximum": 2,
+        "nombre_notes": 2,
     }
     assert stats[1]["statistiques"] == {
-        "minimum": 2, "moyenne": 2, "maximum": 2, "nombre_notes": 1,
+        "minimum": 2,
+        "moyenne": 2,
+        "maximum": 2,
+        "nombre_notes": 1,
     }
     db = get_db(project)
     db.execute("UPDATE corrections SET validee_par_prof = 1, note_prof = NULL WHERE bareme_id = 2")
@@ -297,14 +352,20 @@ def test_pdf_export_uses_current_summaries_and_statistics(summary_project):
     for question in state["questions"]:
         db.execute(
             "INSERT INTO resumes_correcteur (cle, empreinte, contenu) VALUES (?, ?, ?)",
-            (f"question:{question['id']}", corrector_summary.fingerprint(question["inputs"]),
-             f"Appréciation {question['question']} : progrès en français."),
+            (
+                f"question:{question['id']}",
+                corrector_summary.fingerprint(question["inputs"]),
+                f"Appréciation {question['question']} : progrès en français.",
+            ),
         )
     state = corrector_summary.snapshot(db)
     db.execute(
         "INSERT INTO resumes_correcteur (cle, empreinte, contenu) VALUES (?, ?, ?)",
-        ("global", corrector_summary.fingerprint(state["global"]["inputs"]),
-         "Ensemble satisfaisant.\nAttention aux erreurs."),
+        (
+            "global",
+            corrector_summary.fingerprint(state["global"]["inputs"]),
+            "Ensemble satisfaisant.\nAttention aux erreurs.",
+        ),
     )
     db.commit()
     db.close()
@@ -356,7 +417,9 @@ def test_pdf_export_without_notes_or_summaries_and_wrong_project(summary_project
     db.commit()
     db.close()
     key = client.get("/api/resume_correcteur").get_json()["project_key"]
-    assert client.post("/api/resume_correcteur/pdf", json={"project_key": "autre"}).status_code == 409
+    assert (
+        client.post("/api/resume_correcteur/pdf", json={"project_key": "autre"}).status_code == 409
+    )
     response = client.post("/api/resume_correcteur/pdf", json={"project_key": key})
     assert response.status_code == 200
     with pymupdf.open(stream=response.data, filetype="pdf") as document:
@@ -366,7 +429,9 @@ def test_pdf_export_without_notes_or_summaries_and_wrong_project(summary_project
     assert "0 notes" in text
 
 
-def test_pdf_export_failure_is_reported_without_replacing_existing_file(summary_project, monkeypatch):
+def test_pdf_export_failure_is_reported_without_replacing_existing_file(
+    summary_project, monkeypatch
+):
     import corrector_pdf
     import typst
 
@@ -396,8 +461,9 @@ def test_pdf_handles_long_multiline_feedback_without_executing_typst(summary_pro
     state = corrector_summary.snapshot(db)
     db.close()
     state["questions"][0]["resume"] = (
-        "Début du commentaire.\n" + "Ligne détaillée et pédagogique.\n" * 100
-        + "#panic(\"non exécuté\") — fin du commentaire."
+        "Début du commentaire.\n"
+        + "Ligne détaillée et pédagogique.\n" * 100
+        + '#panic("non exécuté") — fin du commentaire.'
     )
     output = Path(project) / "long.pdf"
     corrector_pdf.generate_corrector_pdf(state, "Évaluation", output)
@@ -434,8 +500,10 @@ def test_pdf_renders_question_markdown_and_math(summary_project):
     db = get_db(project)
     db.execute(
         "UPDATE bareme SET texte_question = ? WHERE question = 'Q1'",
-        ("Calculer **valeur importante** pour $x^2$.\n\n- Première option\n- Deuxième option\n\n"
-         "Une `expression` en code.\n\n> Remarque importante\n\n---",),
+        (
+            "Calculer **valeur importante** pour $x^2$.\n\n- Première option\n- Deuxième option\n\n"
+            "Une `expression` en code.\n\n> Remarque importante\n\n---",
+        ),
     )
     db.commit()
     db.close()
@@ -454,7 +522,9 @@ def test_pdf_renders_question_markdown_and_math(summary_project):
     text = " ".join(span["text"] for span in spans)
     assert "valeur importante" in text
     assert "**valeur importante**" not in text
-    assert any("valeur importante" in span["text"] and "bold" in span["font"].lower() for span in spans)
+    assert any(
+        "valeur importante" in span["text"] and "bold" in span["font"].lower() for span in spans
+    )
     assert "Première option" in text and "Deuxième option" in text
     assert "`expression`" not in text
     assert "$x^2$" not in text
@@ -504,12 +574,15 @@ def test_pdf_renders_markdown_in_question_and_global_appreciations(summary_proje
     assert "Correction" in text
     assert "Correction attendue pour Q1" in text
     assert "Synthèse des appréciations" in text
-    assert text.index("Énoncé") < text.index("Correction") < text.index("Synthèse des appréciations")
+    assert (
+        text.index("Énoncé") < text.index("Correction") < text.index("Synthèse des appréciations")
+    )
     source_dir = Path(project) / "rapports_typst" / "synthese"
     assert (source_dir / "corrector_report.typ").is_file()
     assert (source_dir / "data_synthese.json").is_file()
-    assert 'data_synthese.json' in (source_dir / "corrector_report.typ").read_text(encoding="utf-8")
+    assert "data_synthese.json" in (source_dir / "corrector_report.typ").read_text(encoding="utf-8")
     import typst
+
     standalone = typst.compile(
         str(source_dir / "corrector_report.typ"),
         root=str(source_dir),

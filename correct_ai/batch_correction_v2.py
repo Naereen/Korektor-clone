@@ -337,9 +337,7 @@ def _prepare_correction_data(
                     page_image_paths: Dict[int, str] = {}
                     page_to_box: List[Dict[str, Any]] = []
                     for index, box in enumerate(boxes):
-                        explicit_page = _integer_page_number(
-                            box.get("page", data.get("page"))
-                        )
+                        explicit_page = _integer_page_number(box.get("page", data.get("page")))
                         page_number = explicit_page or estimated_page
                         if not 1 <= page_number <= len(document):
                             logger.warning(
@@ -372,7 +370,9 @@ def _prepare_correction_data(
                                         question_label=question_label,
                                         question_text=question_text,
                                         page_number=page_number,
-                                        response_text=str(data.get("reponse_etudiant") or "")[:4000],
+                                        response_text=str(data.get("reponse_etudiant") or "")[
+                                            :4000
+                                        ],
                                         page_ocr_text=(
                                             _ocr_text_for_page(page_ocr_text, page_number)
                                             or page_ocr_text
@@ -548,7 +548,7 @@ def correct_copy_incremental(
         CopyCorrectionStatus: verdict unique de la copie
     """
     owns_db = db is None
-    from correct_ai.database import project_key, is_project_key_current
+    from correct_ai.database import is_project_key_current, project_key
 
     captured_project_key = project_key(project_dir)
     if owns_db:
@@ -687,11 +687,7 @@ def correct_copy_incremental(
                         inference_callback=inference_callback,
                     )
                 except Exception as e:
-                    typed_error = (
-                        e
-                        if isinstance(e, LLMProviderError)
-                        else classify_llm_error(e, p)
-                    )
+                    typed_error = e if isinstance(e, LLMProviderError) else classify_llm_error(e, p)
                     log_llm_provider_error(typed_error)
                     logger.error(
                         "❌ Erreur lors de l'appel LLM pour la copie %s: category=%s message=%s",
@@ -704,9 +700,7 @@ def correct_copy_incremental(
                         typed_error.category == LLMErrorCategory.CONTEXT_LENGTH_EXCEEDED
                         or typed_error.status_code == 413
                     )
-                    if (
-                        is_oversized_request
-                    ):
+                    if is_oversized_request:
                         logger.warning("⚠️  Prompt trop grand - passage en mode texte seul...")
                         try:
                             response = ask_llm_with_progress(
@@ -1053,9 +1047,7 @@ def correct_copy_incremental_mock(
         if saved_count == 0:
             logger.warning("Copie mockée %s sans réponse exploitable", copy_id)
             return CopyCorrectionStatus.NO_RESPONSE
-        logger.info(
-            f"✅ Copie {copy_id} corrigée avec succès (mock, {saved_count} corrections)"
-        )
+        logger.info(f"✅ Copie {copy_id} corrigée avec succès (mock, {saved_count} corrections)")
         return CopyCorrectionStatus.SUCCESS
 
     except Exception as e:

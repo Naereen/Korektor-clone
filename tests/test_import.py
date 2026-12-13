@@ -243,7 +243,9 @@ class TestBaremeEditor:
 
         config.project_dir = str(tmp_path)
         path = tmp_path / "bareme.csv"
-        path.write_text("question,qcm (oui/non),réponse attendue,points\nQ1,Non,Oui,1\n", encoding="utf-8")
+        path.write_text(
+            "question,qcm (oui/non),réponse attendue,points\nQ1,Non,Oui,1\n", encoding="utf-8"
+        )
         timestamp = 1700000000
         os.utime(path, (timestamp, timestamp))
         initial = client.get("/api/bareme/editor").get_json()
@@ -251,10 +253,16 @@ class TestBaremeEditor:
 
         saved = client.put(
             "/api/bareme/editor",
-            json={"revision": initial["revision"], "fields": initial["fields"], "rows": initial["rows"]},
+            json={
+                "revision": initial["revision"],
+                "fields": initial["fields"],
+                "rows": initial["rows"],
+            },
         )
         assert saved.status_code == 200
-        assert saved.get_json()["built_at"] == client.get("/api/bareme/editor").get_json()["built_at"]
+        assert (
+            saved.get_json()["built_at"] == client.get("/api/bareme/editor").get_json()["built_at"]
+        )
 
     def test_missing_rubric_points_back_to_import(self, client, original_dir, tmp_path):
         """A new project shows a useful empty state before rubric generation."""

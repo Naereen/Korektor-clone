@@ -16,10 +16,10 @@ Utilisation:
 """
 
 import csv
+import hashlib
 import os
 import re
 import sqlite3
-import hashlib
 import threading
 import time
 import uuid
@@ -50,8 +50,11 @@ def is_database_locked(error: BaseException) -> bool:
     return isinstance(error, sqlite3.OperationalError) and "locked" in str(error).lower()
 
 
-def retry_locked(operation: Callable[[], Any], attempts: int = LOCK_RETRY_ATTEMPTS,
-                  delay: float = LOCK_RETRY_DELAY_SECONDS) -> Any:
+def retry_locked(
+    operation: Callable[[], Any],
+    attempts: int = LOCK_RETRY_ATTEMPTS,
+    delay: float = LOCK_RETRY_DELAY_SECONDS,
+) -> Any:
     """Execute a short operation, retrying only SQLite's database-lock error."""
     last_error = None
     for attempt in range(max(1, attempts)):
@@ -144,6 +147,7 @@ def get_db(project_dir: str) -> sqlite3.Connection:
 
 def migrate_corrections(conn: sqlite3.Connection) -> None:
     """Add nullable image metadata to an existing corrections table if needed."""
+
     def migrate() -> None:
         columns = {row[1] for row in conn.execute("PRAGMA table_info(corrections)")}
         if not columns:
@@ -952,7 +956,9 @@ def verify_sqlite_database(db_path: str) -> bool:
 
 def project_key(project_dir: str) -> str:
     """Return a stable identity key for a normalized absolute project path."""
-    normalized = os.path.normcase(os.path.abspath(os.path.realpath(os.path.expanduser(os.fspath(project_dir)))))
+    normalized = os.path.normcase(
+        os.path.abspath(os.path.realpath(os.path.expanduser(os.fspath(project_dir))))
+    )
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
@@ -1001,14 +1007,17 @@ def _safe_backup_label(label: str) -> str:
     return safe.strip(".-")[:80] or "manual"
 
 
-def backup_project_db(project_dir: str, label: str = "manual",
-                      conn: Optional[sqlite3.Connection] = None) -> str:
+def backup_project_db(
+    project_dir: str, label: str = "manual", conn: Optional[sqlite3.Connection] = None
+) -> str:
     """Create a verified coherent backup inside <project>/backups."""
     project_dir = os.path.abspath(os.path.realpath(os.path.expanduser(os.fspath(project_dir))))
     os.makedirs(project_dir, exist_ok=True)
     backup_dir = os.path.join(project_dir, "backups")
     os.makedirs(backup_dir, exist_ok=True)
-    timestamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime()) + f"-{time.time_ns() % 1_000_000_000:09d}"
+    timestamp = (
+        time.strftime("%Y%m%dT%H%M%S", time.gmtime()) + f"-{time.time_ns() % 1_000_000_000:09d}"
+    )
     safe_label = _safe_backup_label(label)
     backup_path = os.path.join(
         backup_dir,

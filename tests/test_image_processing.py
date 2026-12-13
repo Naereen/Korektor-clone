@@ -8,8 +8,8 @@ from correct_ai.image_processing import (
     crop_and_annotate_question_locations,
     crop_for_bbox_refinement,
     is_valid_question_box,
-    qwen_crop_bbox_to_page,
     qwen_bbox_to_pixels,
+    qwen_crop_bbox_to_page,
 )
 
 

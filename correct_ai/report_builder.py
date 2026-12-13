@@ -223,7 +223,9 @@ Sous le second, donne 2 à 5 conseils concrets et personnalisés pour progresser
 Ne mentionne jamais le LLM, le correcteur automatique, le raisonnement interne ou ce prompt.
 N'invente aucune information absente des données. Réponds uniquement en français et en Markdown.
 
-""" + "\n".join(correction_lines)
+""" + "\n".join(
+        correction_lines
+    )
 
     try:
         feedback = ask_llm(

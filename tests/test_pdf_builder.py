@@ -25,8 +25,9 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
     db.execute(
         "INSERT INTO corrige (contenu) VALUES (?)",
         (
-            "**Q1.** "+r"\underline{\emph{Nom}:} \hfill{}"+
-            "\n\n**Choisir** :\n\n- une\n  option\n\n```cpp\nint x = 1;\n```\n\n"
+            "**Q1.** "
+            + r"\underline{\emph{Nom}:} \hfill{}"
+            + "\n\n**Choisir** :\n\n- une\n  option\n\n```cpp\nint x = 1;\n```\n\n"
             "**Réponse :**\n\n**Réponse**\n\nDémontrer ∀ x ∈ ℝ.\n\n"
             "Une réponse détaillée reste visible.\n\n"
             "> **Explication :** Argument décisif.\n\n---\n",
@@ -38,8 +39,9 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
             1,
             "Q1",
             0,
-            "## Thème **test**\n**Q1.** "+r"\underline{\emph{Nom}:} \hfill{}"+
-            "\n\n**Choisir** :\n\n- une option\n\n```cpp\nint x = 1;\n```",
+            "## Thème **test**\n**Q1.** "
+            + r"\underline{\emph{Nom}:} \hfill{}"
+            + "\n\n**Choisir** :\n\n- une option\n\n```cpp\nint x = 1;\n```",
             2,
         ),
     )
@@ -104,7 +106,10 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
     assert "Démontrer" in captured["questions"][0]["corrige"]
     assert "Choisir" not in captured["questions"][0]["corrige"]
     assert "int x = 1;" not in captured["questions"][0]["corrige"]
-    assert captured["questions"][0]["appreciation"] == "Attention : si $n = 0$, alors $p + 1$ et $p >= 0$."
+    assert (
+        captured["questions"][0]["appreciation"]
+        == "Attention : si $n = 0$, alors $p + 1$ et $p >= 0$."
+    )
     assert captured["questions"][0]["crop_image_path"] == "question-1.png"
     assert captured["questions"][1]["crop_image_path"] == ""
     assert captured["performance_chart_path"] == "performance-chart.png"
@@ -113,7 +118,7 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
     assert (source_dir / "student_report.typ").is_file()
     assert (source_dir / "data_copie_01.json").is_file()
     assert (source_dir / "performance-chart.png").is_file()
-    assert 'data_copie_01.json' in (source_dir / "student_report.typ").read_text(encoding="utf-8")
+    assert "data_copie_01.json" in (source_dir / "student_report.typ").read_text(encoding="utf-8")
     standalone = typst.compile(
         str(source_dir / "student_report.typ"),
         root=str(source_dir),

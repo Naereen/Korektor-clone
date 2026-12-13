@@ -15,20 +15,17 @@ def snapshot(db):
     questions = []
     saved = {
         row["cle"]: dict(row)
-        for row in db.execute("SELECT cle, empreinte, contenu, date_generation FROM resumes_correcteur")
-    }
-    statistics = {
-        row["bareme_id"]: dict(row)
         for row in db.execute(
-            """SELECT c.bareme_id,
+            "SELECT cle, empreinte, contenu, date_generation FROM resumes_correcteur"
+        )
+    }
+    statistics = {row["bareme_id"]: dict(row) for row in db.execute("""SELECT c.bareme_id,
                       COUNT(CASE WHEN c.validee_par_prof THEN c.note_prof ELSE c.note_llm END) AS nombre_notes,
                       MIN(CASE WHEN c.validee_par_prof THEN c.note_prof ELSE c.note_llm END) AS minimum,
                       AVG(CASE WHEN c.validee_par_prof THEN c.note_prof ELSE c.note_llm END) AS moyenne,
                       MAX(CASE WHEN c.validee_par_prof THEN c.note_prof ELSE c.note_llm END) AS maximum
                FROM corrections c JOIN copies p ON p.id = c.copie_id
-               GROUP BY c.bareme_id"""
-        )
-    }
+               GROUP BY c.bareme_id""")}
     for row in db.execute(
         "SELECT id, question, texte_question, points FROM bareme ORDER BY id"
     ).fetchall():
@@ -52,29 +49,34 @@ def snapshot(db):
         key = f"question:{row['id']}"
         old = saved.get(key)
         current = bool(old and old["empreinte"] == fingerprint(inputs))
-        questions.append({
-            "id": row["id"], "question": row["question"],
-            "texte_question": row["texte_question"] or "", "points": row["points"],
-            "nombre_commentaires": len(comments), "inputs": inputs,
-            "nombre_corrections": len(rows),
-            "statistiques": {
-                key: statistics.get(row["id"], {}).get(key)
-                for key in ("minimum", "moyenne", "maximum")
-            } | {"nombre_notes": statistics.get(row["id"], {}).get("nombre_notes", 0)},
-            "resume": old["contenu"] if current else None,
-            "perime": bool(old and not current),
-            "date_generation": old["date_generation"] if current else None,
-        })
+        questions.append(
+            {
+                "id": row["id"],
+                "question": row["question"],
+                "texte_question": row["texte_question"] or "",
+                "points": row["points"],
+                "nombre_commentaires": len(comments),
+                "inputs": inputs,
+                "nombre_corrections": len(rows),
+                "statistiques": {
+                    key: statistics.get(row["id"], {}).get(key)
+                    for key in ("minimum", "moyenne", "maximum")
+                }
+                | {"nombre_notes": statistics.get(row["id"], {}).get("nombre_notes", 0)},
+                "resume": old["contenu"] if current else None,
+                "perime": bool(old and not current),
+                "date_generation": old["date_generation"] if current else None,
+            }
+        )
 
-    scores = db.execute(
-        """SELECT COUNT(c.id) AS corrigees,
+    scores = db.execute("""SELECT COUNT(c.id) AS corrigees,
                   COUNT(CASE WHEN c.validee_par_prof THEN c.note_prof ELSE c.note_llm END) AS notees,
                   SUM(CASE WHEN c.validee_par_prof THEN c.note_prof ELSE c.note_llm END) AS total
            FROM copies p LEFT JOIN corrections c ON c.copie_id = p.id
-           GROUP BY p.id ORDER BY p.id"""
-    ).fetchall()
+           GROUP BY p.id ORDER BY p.id""").fetchall()
     totals = [
-        row["total"] for row in scores
+        row["total"]
+        for row in scores
         if questions and row["corrigees"] == len(questions) and row["notees"] == len(questions)
     ]
     global_inputs = {
@@ -93,15 +95,15 @@ def snapshot(db):
         ],
     }
     ready = bool(totals) and all(
-        not question["nombre_commentaires"] or question["resume"]
-        for question in questions
+        not question["nombre_commentaires"] or question["resume"] for question in questions
     )
     old = saved.get("global")
     current = bool(old and ready and old["empreinte"] == fingerprint(global_inputs))
     return {
         "questions": questions,
         "global": {
-            "inputs": global_inputs, "pret": ready,
+            "inputs": global_inputs,
+            "pret": ready,
             "resume": old["contenu"] if current else None,
             "perime": bool(old and not current),
             "date_generation": old["date_generation"] if current else None,

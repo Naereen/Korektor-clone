@@ -170,7 +170,7 @@ def test_student_roster_page_and_csv_crud(project_client):
     page = client.get("/students")
     assert page.status_code == 200
     assert "Ajouter un étudiant" in page.get_data(as_text=True)
-    assert "href=\"/students\"" in page.get_data(as_text=True)
+    assert 'href="/students"' in page.get_data(as_text=True)
 
     response = client.get("/api/students")
     assert response.status_code == 200
@@ -224,22 +224,34 @@ def test_student_roster_rejects_invalid_and_duplicate_students(project_client):
     valid = {"id": "42", "name": "Durand", "firstname": "Camille", "group": "", "email": ""}
 
     assert client.post("/api/students", json=valid).status_code == 409
-    assert client.post(
-        "/api/students",
-        json={**valid, "id": "bad id"},
-    ).status_code == 400
-    assert client.post(
-        "/api/students",
-        json={**valid, "id": "43", "email": "pas-une-adresse"},
-    ).status_code == 400
-    assert client.post(
-        "/api/students",
-        json={**valid, "id": "43", "firstname": ""},
-    ).status_code == 400
-    assert client.put(
-        "/api/students/42",
-        json={**valid, "id": "43"},
-    ).status_code == 400
+    assert (
+        client.post(
+            "/api/students",
+            json={**valid, "id": "bad id"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/students",
+            json={**valid, "id": "43", "email": "pas-une-adresse"},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/students",
+            json={**valid, "id": "43", "firstname": ""},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.put(
+            "/api/students/42",
+            json={**valid, "id": "43"},
+        ).status_code
+        == 400
+    )
     assert client.delete("/api/students/inconnu").status_code == 404
 
 
@@ -298,12 +310,10 @@ def test_forced_correction_backup_precedes_delete():
     content = open(database_path, "r", encoding="utf-8").read()
 
     backup_position = content.index("backup_project_db(")
-    delete_position = content.index(
-        'conn.execute("DELETE FROM corrections WHERE copie_id = ?"'
-    )
+    delete_position = content.index('conn.execute("DELETE FROM corrections WHERE copie_id = ?"')
     assert backup_position < delete_position
     assert '"backups"' in content
-    assert 'backup_path = os.path.join' in content
+    assert "backup_path = os.path.join" in content
 
 
 def test_batch_stop_message_is_timestamped():
@@ -409,7 +419,10 @@ def test_ocr_page_content_and_rebuild(project_client):
     assert response.get_json()["success"] is True
     extraction = project / "copies_anonymes_validees" / "Copie_01" / "extraction.md"
     assert "page 01" in extraction.read_text(encoding="utf-8")
-    assert response.get_json()["built_at"] == client.get("/api/ocr/pages/Copie_01").get_json()["built_at"]
+    assert (
+        response.get_json()["built_at"]
+        == client.get("/api/ocr/pages/Copie_01").get_json()["built_at"]
+    )
 
 
 def test_ocr_pages_and_pdf_routes(project_client):

@@ -16,14 +16,13 @@ from types import SimpleNamespace
 
 import pymupdf
 import pytest
+import requests
 from PIL import Image
 
-import requests
-
 from correct_ai.llm_providers import (
+    PROVIDERS,
     LLMErrorCategory,
     LLMProviderError,
-    PROVIDERS,
     ProviderConfig,
     ask_llm,
     ask_llm_with_image,
@@ -299,9 +298,7 @@ def test_gemini_uses_official_sdk_and_redacts_sdk_errors(monkeypatch):
     monkeypatch.setitem(sys.modules, "google.genai.types", sdk_types)
 
     with pytest.raises(LLMProviderError) as raised:
-        _ask_gemini(
-            get_provider("GOOGLE_GEMINI"), "prompt", "system", [(b"image", "image/png")]
-        )
+        _ask_gemini(get_provider("GOOGLE_GEMINI"), "prompt", "system", [(b"image", "image/png")])
 
     assert secret not in str(raised.value)
     assert raised.value.category == LLMErrorCategory.UNKNOWN_ERROR
@@ -425,9 +422,7 @@ def test_empty_response(monkeypatch):
     monkeypatch.setenv("ILAAS_API_KEY", "test-key")
     monkeypatch.setattr(
         "correct_ai.llm_providers.requests.post",
-        lambda *args, **kwargs: FakeResponse(
-            {"choices": [{"message": {"content": "  "}}]}
-        ),
+        lambda *args, **kwargs: FakeResponse({"choices": [{"message": {"content": "  "}}]}),
     )
     with pytest.raises(LLMProviderError) as raised:
         ask_llm(get_provider("ILAAS_OSS"), "prompt")
@@ -509,9 +504,9 @@ def test_structured_streaming_error_is_typed(monkeypatch):
     monkeypatch.setenv("ILAAS_API_KEY", "test-key")
     monkeypatch.setattr(
         "correct_ai.llm_providers.requests.post",
-        lambda *args, **kwargs: FakeResponse([
-            b'data: {"error":{"message":"rate limit exceeded","code":429}}'
-        ]),
+        lambda *args, **kwargs: FakeResponse(
+            [b'data: {"error":{"message":"rate limit exceeded","code":429}}']
+        ),
     )
     with pytest.raises(LLMProviderError) as raised:
         ask_llm_with_progress(

@@ -145,7 +145,9 @@ class TestBuildIncrementalPrompt:
         assert prompt.count('"reponse_etudiant": ""') == len(bareme_data)
         assert prompt.count('"raisonnement": ""') == len(bareme_data)
         assert "Transcris fidèlement dans reponse_etudiant" in prompt
-        assert "Pour chaque question, renseigne raisonnement avec une justification concise" in prompt
+        assert (
+            "Pour chaque question, renseigne raisonnement avec une justification concise" in prompt
+        )
         assert "[xmin, ymin, xmax, ymax]" in prompt
         assert "Chaque page est numérotée à partir de 1" in prompt
         assert "entiers normalisés entre 0 et 1000" in prompt

@@ -29,8 +29,7 @@ def seed_project(project, copy_ids=(1,), bareme_ids=(1,)):
     init_db(conn)
     conn.executemany("INSERT OR IGNORE INTO copies (id) VALUES (?)", [(i,) for i in copy_ids])
     conn.executemany(
-        "INSERT OR IGNORE INTO bareme (id, question, type_qcm, points) "
-        "VALUES (?, ?, 0, 1)",
+        "INSERT OR IGNORE INTO bareme (id, question, type_qcm, points) " "VALUES (?, ?, 0, 1)",
         [(i, f"Q{i}") for i in bareme_ids],
     )
     conn.commit()
@@ -212,9 +211,12 @@ def test_two_different_projects_write_in_parallel(tmp_path):
     assert not errors
     for project, answer in zip(projects, ("A", "B")):
         conn = get_db(str(project))
-        assert conn.execute(
-            "SELECT reponse_etudiant FROM corrections WHERE copie_id = 1"
-        ).fetchone()["reponse_etudiant"] == answer
+        assert (
+            conn.execute("SELECT reponse_etudiant FROM corrections WHERE copie_id = 1").fetchone()[
+                "reponse_etudiant"
+            ]
+            == answer
+        )
         conn.close()
 
 
@@ -291,9 +293,12 @@ def test_backup_project_db_is_readable_and_corrupt_backup_is_refused(tmp_path):
     assert os.path.dirname(backup).endswith("backups")
     assert verify_sqlite_database(backup)
     with sqlite3.connect(backup) as restored:
-        assert restored.execute(
-            "SELECT reponse_etudiant FROM corrections WHERE copie_id = 1"
-        ).fetchone()[0] == "sauvegarde"
+        assert (
+            restored.execute(
+                "SELECT reponse_etudiant FROM corrections WHERE copie_id = 1"
+            ).fetchone()[0]
+            == "sauvegarde"
+        )
 
     corrupt = tmp_path / "corrupt.db"
     corrupt.write_text("not sqlite", encoding="utf-8")
@@ -305,8 +310,7 @@ def test_restore_atomic_restores_backup(tmp_path):
     project = tmp_path / "project"
     conn = seed_project(project)
     conn.execute(
-        "INSERT INTO corrections (copie_id, bareme_id, reponse_etudiant) "
-        "VALUES (1, 1, 'avant')"
+        "INSERT INTO corrections (copie_id, bareme_id, reponse_etudiant) " "VALUES (1, 1, 'avant')"
     )
     conn.commit()
     conn.close()
@@ -320,9 +324,10 @@ def test_restore_atomic_restores_backup(tmp_path):
     destination = restore_atomic(str(project), backup)
     assert destination == str(project / "korektor.db")
     conn = get_db(str(project))
-    assert conn.execute(
-        "SELECT reponse_etudiant FROM corrections WHERE copie_id = 1"
-    ).fetchone()[0] == "avant"
+    assert (
+        conn.execute("SELECT reponse_etudiant FROM corrections WHERE copie_id = 1").fetchone()[0]
+        == "avant"
+    )
     conn.close()
 
 
@@ -402,9 +407,9 @@ def test_migration_and_init_can_run_simultaneously(tmp_path):
 
     assert not errors
     conn = get_db(str(project))
-    tables = {row["name"] for row in conn.execute(
-        "SELECT name FROM sqlite_master WHERE type = 'table'"
-    )}
+    tables = {
+        row["name"] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+    }
     conn.close()
     assert {"copies", "bareme", "corrections", "stats"} <= tables
 
@@ -459,9 +464,10 @@ def test_project_lock_blocks_restore_then_atomic_restore_succeeds(tmp_path):
     assert not restore_errors
     assert restore_done.is_set()
     conn = get_db(str(project))
-    assert conn.execute(
-        "SELECT reponse_etudiant FROM corrections WHERE copie_id = 1"
-    ).fetchone()[0] == "backup-state"
+    assert (
+        conn.execute("SELECT reponse_etudiant FROM corrections WHERE copie_id = 1").fetchone()[0]
+        == "backup-state"
+    )
     conn.close()
 
 
@@ -473,4 +479,3 @@ def test_restore_atomic_refuses_corrupt_backup(tmp_path):
 
     with pytest.raises(sqlite3.DatabaseError):
         restore_atomic(str(project), str(corrupt))
-

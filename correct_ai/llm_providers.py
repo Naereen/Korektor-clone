@@ -29,7 +29,6 @@ import pymupdf
 import requests
 from PIL import Image
 
-
 logger = logging.getLogger("korektor")
 
 
@@ -479,7 +478,9 @@ def classify_llm_error(
         message = "Le fournisseur a renvoyé une réponse JSON invalide."
         retryable = True
     elif effective_status == 403:
-        if any(marker in text for marker in ("api key", "authorization", "unauthorized", "permission")):
+        if any(
+            marker in text for marker in ("api key", "authorization", "unauthorized", "permission")
+        ):
             category = LLMErrorCategory.MISSING_API_KEY
             message = f"Clé API {provider.name} absente ou invalide."
             retryable = False
@@ -548,9 +549,11 @@ def _ask_gemini_contents(
         from google.genai import types
 
         contents = [
-            types.Part.from_bytes(data=part[0], mime_type=part[1])
-            if isinstance(part, tuple)
-            else part
+            (
+                types.Part.from_bytes(data=part[0], mime_type=part[1])
+                if isinstance(part, tuple)
+                else part
+            )
             for part in content_parts
         ]
 
@@ -701,7 +704,12 @@ def ask_llm_with_user_content(
 
             try:
                 result_json = response.json()
-            except (json.JSONDecodeError, requests.exceptions.JSONDecodeError, ValueError, TypeError) as error:
+            except (
+                json.JSONDecodeError,
+                requests.exceptions.JSONDecodeError,
+                ValueError,
+                TypeError,
+            ) as error:
                 classified = classify_llm_error(error, provider)
                 classified.category = LLMErrorCategory.INVALID_JSON
                 classified.message = "Le fournisseur a renvoyé une réponse JSON invalide."
@@ -858,7 +866,12 @@ def ask_llm_with_pdf(
             raise _http_error(provider, response)
         try:
             result_json = response.json()
-        except (json.JSONDecodeError, requests.exceptions.JSONDecodeError, ValueError, TypeError) as error:
+        except (
+            json.JSONDecodeError,
+            requests.exceptions.JSONDecodeError,
+            ValueError,
+            TypeError,
+        ) as error:
             classified = classify_llm_error(error, provider)
             classified.category = LLMErrorCategory.INVALID_JSON
             classified.message = "Le fournisseur a renvoyé une réponse JSON invalide."
@@ -973,7 +986,12 @@ def ask_llm(
 
         try:
             result_json = response.json()
-        except (json.JSONDecodeError, requests.exceptions.JSONDecodeError, ValueError, TypeError) as error:
+        except (
+            json.JSONDecodeError,
+            requests.exceptions.JSONDecodeError,
+            ValueError,
+            TypeError,
+        ) as error:
             classified = classify_llm_error(error, provider)
             classified.category = LLMErrorCategory.INVALID_JSON
             classified.message = "Le fournisseur a renvoyé une réponse JSON invalide."

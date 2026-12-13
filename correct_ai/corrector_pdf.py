@@ -7,11 +7,13 @@ import tempfile
 from contextlib import closing
 from pathlib import Path
 
-import typst
 import matplotlib
+import typst
+
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import sqlite3
+
+import matplotlib.pyplot as plt
 import numpy as np
 
 from correct_ai.database import get_db
@@ -76,18 +78,12 @@ def _generate_bilan_graphs(project_dir):
         return []
 
     with closing(get_db(str(project_dir))) as db:
-        rubric = db.execute(
-            "SELECT id, question, points FROM bareme ORDER BY id"
-        ).fetchall()
-        copies = db.execute(
-            "SELECT id, nom, prenom FROM copies ORDER BY id"
-        ).fetchall()
-        correction_rows = db.execute(
-            """SELECT c.copie_id, c.bareme_id,
+        rubric = db.execute("SELECT id, question, points FROM bareme ORDER BY id").fetchall()
+        copies = db.execute("SELECT id, nom, prenom FROM copies ORDER BY id").fetchall()
+        correction_rows = db.execute("""SELECT c.copie_id, c.bareme_id,
                       CASE WHEN c.validee_par_prof THEN c.note_prof ELSE c.note_llm END AS note
                FROM corrections c
-               ORDER BY c.copie_id, c.bareme_id"""
-        ).fetchall()
+               ORDER BY c.copie_id, c.bareme_id""").fetchall()
         max_points = sum(float(row["points"]) for row in rubric)
 
     copy_totals = {}
@@ -109,19 +105,22 @@ def _generate_bilan_graphs(project_dir):
         # ("resultats-detailes.png", "Résultats détaillés"),
     ]
 
-    scores20 = [
-        total / max_points * 20
-        for total in copy_totals.values()
-        if max_points > 0
-    ]
+    scores20 = [total / max_points * 20 for total in copy_totals.values() if max_points > 0]
     fig, ax = plt.subplots(figsize=(8, 4.8))
-    counts = [sum(1 for score in scores20 if (
-        score >= index and (index == 20 and score <= 20 or index < 20 and score < index + 1)
-    )) for index in range(21)]
+    counts = [
+        sum(
+            1
+            for score in scores20
+            if (
+                score >= index and (index == 20 and score <= 20 or index < 20 and score < index + 1)
+            )
+        )
+        for index in range(21)
+    ]
     ax.bar(range(21), counts, color="#355c7d")
     ax.set(xlabel="Note / 20", ylabel="Nombre de copies", title="Distribution des notes / 20")
     ax.set_xticks(range(0, 21, 2))
-    ax.grid(axis="y", alpha=.22)
+    ax.grid(axis="y", alpha=0.22)
     fig.tight_layout()
     fig.savefig(output_dir / names[0][0], dpi=150, bbox_inches="tight")
     plt.close(fig)
@@ -138,23 +137,28 @@ def _generate_bilan_graphs(project_dir):
     fig, ax = plt.subplots(figsize=(8, max(3.8, 0.45 * len(labels))))
     ax.barh([labels[index] for index in order], [rates[index] for index in order], color="#8b1e2d")
     ax.set(xlabel="Pourcentage des points obtenus", xlim=(0, 100), title="Difficulté des questions")
-    ax.grid(axis="x", alpha=.22)
+    ax.grid(axis="x", alpha=0.22)
     fig.tight_layout()
     fig.savefig(output_dir / names[1][0], dpi=150, bbox_inches="tight")
     plt.close(fig)
 
     fig, ax = plt.subplots(figsize=(8, 4.8))
     x = list(range(len(rubric)))
-    ax.plot(x, [float(row["points"]) for row in rubric], marker="o", label="Barème", color="#1769aa")
+    ax.plot(
+        x, [float(row["points"]) for row in rubric], marker="o", label="Barème", color="#1769aa"
+    )
     averages = [
-        sum(question_notes[row["id"]]) / len(question_notes[row["id"]])
-        if question_notes[row["id"]] else 0
+        (
+            sum(question_notes[row["id"]]) / len(question_notes[row["id"]])
+            if question_notes[row["id"]]
+            else 0
+        )
         for row in rubric
     ]
     ax.plot(x, averages, marker="o", label="Moyenne de la classe", color="#1f6f4a")
     ax.set_xticks(x, [row["question"] for row in rubric])
     ax.set(ylabel="Points", title="Profil moyen de la classe")
-    ax.grid(alpha=.22)
+    ax.grid(alpha=0.22)
     ax.legend()
     fig.tight_layout()
     fig.savefig(output_dir / names[2][0], dpi=150, bbox_inches="tight")
@@ -173,7 +177,7 @@ def _generate_bilan_graphs(project_dir):
             medianprops={"color": "#8b1e2d"},
         )
     ax.set(xlabel="Points obtenus", title="Dispersion par question")
-    ax.grid(axis="x", alpha=.22)
+    ax.grid(axis="x", alpha=0.22)
     fig.tight_layout()
     fig.savefig(output_dir / names[3][0], dpi=150, bbox_inches="tight")
     plt.close(fig)
@@ -187,9 +191,7 @@ def _generate_bilan_graphs(project_dir):
             points = float(row["points"])
             if note is not None and points:
                 matrix[copy_index, question_index] = float(note) / points
-    fig, ax = plt.subplots(
-        figsize=(max(6, 0.9 * len(rubric)), max(4.5, 0.35 * len(copies)))
-    )
+    fig, ax = plt.subplots(figsize=(max(6, 0.9 * len(rubric)), max(4.5, 0.35 * len(copies))))
     # if rubric and copies:
     #     image = ax.imshow(matrix, aspect="auto", cmap="RdYlGn", vmin=0, vmax=1)
     #     ax.set_xticks(range(len(rubric)), [row["question"] for row in rubric], rotation=45, ha="right")
@@ -225,9 +227,7 @@ def generate_corrector_pdf(state, project_name, output_path, project_dir=None):
     if db_path.is_file():
         try:
             with closing(get_db(str(project_dir))) as db:
-                for row in db.execute(
-                    "SELECT question, reponse_attendue FROM bareme"
-                ):
+                for row in db.execute("SELECT question, reponse_attendue FROM bareme"):
                     corrections_by_question[row["question"]] = row["reponse_attendue"] or ""
         except sqlite3.Error:
             corrections_by_question = {}
@@ -235,27 +235,35 @@ def generate_corrector_pdf(state, project_name, output_path, project_dir=None):
     questions = []
     for question in state["questions"]:
         stats = question["statistiques"]
-        questions.append({
-            "titre": question["question"],
-            "enonce": _markdown_to_typst(question["texte_question"], allow_raw_typst=False)
-            if question["texte_question"] else "",
-            "corrige": _markdown_to_typst(
-                corrections_by_question.get(question["question"], ""),
-                allow_raw_typst=False,
-            ),
-            "points": _number(question["points"]),
-            "minimum": _number(stats["minimum"]),
-            "moyenne": _number(stats["moyenne"]),
-            "maximum": _number(stats["maximum"]),
-            "nombre_notes": str(stats["nombre_notes"]),
-            "nombre_commentaires": str(question["nombre_commentaires"]),
-            "nombre_corrections": str(question["nombre_corrections"]),
-            "appreciation": _rich_summary_text(
-                question,
-                "Aucun commentaire LLM disponible." if not question["nombre_commentaires"]
-                else "Synthèse non générée.",
-            ),
-        })
+        questions.append(
+            {
+                "titre": question["question"],
+                "enonce": (
+                    _markdown_to_typst(question["texte_question"], allow_raw_typst=False)
+                    if question["texte_question"]
+                    else ""
+                ),
+                "corrige": _markdown_to_typst(
+                    corrections_by_question.get(question["question"], ""),
+                    allow_raw_typst=False,
+                ),
+                "points": _number(question["points"]),
+                "minimum": _number(stats["minimum"]),
+                "moyenne": _number(stats["moyenne"]),
+                "maximum": _number(stats["maximum"]),
+                "nombre_notes": str(stats["nombre_notes"]),
+                "nombre_commentaires": str(question["nombre_commentaires"]),
+                "nombre_corrections": str(question["nombre_corrections"]),
+                "appreciation": _rich_summary_text(
+                    question,
+                    (
+                        "Aucun commentaire LLM disponible."
+                        if not question["nombre_commentaires"]
+                        else "Synthèse non générée."
+                    ),
+                ),
+            }
+        )
     data = {
         "titre": project_name,
         "nombre_copies": str(overview["nombre_copies"]),
@@ -279,9 +287,7 @@ def generate_corrector_pdf(state, project_name, output_path, project_dir=None):
             source = project_dir / "graphiques_notes" / graph["fichier"]
             if source.is_file():
                 shutil.copyfile(source, work_dir / graph["fichier"])
-        (work_dir / "data.json").write_text(
-            json.dumps(data, ensure_ascii=False), encoding="utf-8"
-        )
+        (work_dir / "data.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         try:
             compiled = typst.compile(
                 str(work_dir / TEMPLATE_PATH.name),
