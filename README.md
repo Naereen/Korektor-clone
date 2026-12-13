@@ -40,6 +40,15 @@
 [![GitHub](https://badgen.net/badge/icon/github?icon=github&label)](https://github.com)
 ![Terminal](https://badgen.net/badge/icon/terminal?icon=terminal&label)
 
+## Exemple rapide de deux rapports de synthèse
+
+TODO: et quelques captures d'écran ?
+
+- Pour commencer, vous pouvez lire [ce rapport de synthèse d'une correction assistée par cet outil, celui à destination du professeur](exemple/exports_pdf/Resume_correcteur.pdf).
+- Vous pouvez aussi lire [un des rapports de synthèse individuel, celui à destination d'un étudiant](exemple/exports_pdf/Rapport_court_copie_02.pdf).
+
+-----
+
 ## Installation
 
 1.  **Prérequis** : Python 3.12+, [uv](https://docs.astral.sh/uv/)

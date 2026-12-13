@@ -30,6 +30,7 @@ env/
 ## Configuration for CorrectAI (Korektor)o
 .correctai_config.json
 *.lock
+*/rapports_typst/*/vendor/
 
 ## Examples of evaluations
 example-*
