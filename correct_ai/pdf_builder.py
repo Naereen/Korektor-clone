@@ -29,6 +29,12 @@ _QUESTION_HEADING = re.compile(r"(?m)^\s*\*\*(Q[\w.-]+)\.\*\*\s*")
 _SUBJECT_MARKER = re.compile(r"\(--(Q[\w.-]+)\)")
 _ATX_HEADING = re.compile(r"(?m)^(#{1,6})[ \t]+(.+?)\s*$")
 
+def my_float(f: str) -> float:
+    if f == "":
+        return 0.0
+    else:
+        return float(f)
+
 
 def _sections(content: str, pattern: re.Pattern[str]) -> dict[str, str]:
     """Map question markers to their preceding subject or following key text."""
@@ -91,7 +97,7 @@ def _strip_repeated_statement(answer: str, statement: str) -> str:
 
 def _score(value: Any, total: float) -> str:
     """Format a score against the complete rubric without rounding away points."""
-    return f"{float(value):g} / {total:g}" if value is not None else "Non notée"
+    return f"{my_float(value):g} / {total:g}" if value is not None else "Non notée"
 
 
 def _report_text(value: Any) -> str:
@@ -103,7 +109,7 @@ def _score_out_of_20(value: Any, total: float) -> str:
     """Normalize a score to 20 while preserving unavailable grades."""
     if value is None or total <= 0:
         return "Non disponible"
-    return f"{float(value) / total * 20:.2f} / 20"
+    return f"{my_float(value) / total * 20:.2f} / 20"
 
 
 def _transform_score(score: Any, alpha: float, beta: float, gamma: float) -> float | None:
@@ -111,7 +117,7 @@ def _transform_score(score: Any, alpha: float, beta: float, gamma: float) -> flo
     if score is None:
         return None
     try:
-        raw = float(score)
+        raw = my_float(score)
     except (TypeError, ValueError):
         return None
     if not math.isfinite(raw):
@@ -237,15 +243,15 @@ def _performance_chart_path(
 ) -> str:
     """Create a compact rubric-versus-score bar chart for the student report."""
     labels = [str(row["question"]) for row in rubric]
-    maximums = [float(row["points"] or 0) for row in rubric]
+    maximums = [my_float(row["points"] or 0) for row in rubric]
     scores = []
     for row in rubric:
         raw_grade = row["note_prof"] if row["validee_par_prof"] else row["note_llm"]
         if raw_grade is None:
             scores.append(0.0)
             continue
-        maximum = float(row["points"] or 0)
-        raw_score20 = float(raw_grade) / maximum * 20 if maximum > 0 else 0.0
+        maximum = my_float(row["points"] or 0)
+        raw_score20 = my_float(raw_grade) / maximum * 20 if maximum > 0 else 0.0
         transformed_score20 = _transform_score(raw_score20, alpha, beta, gamma)
         scores.append(
             transformed_score20 / 20 * maximum
@@ -359,7 +365,7 @@ def generate_student_pdf(
                  ON c.bareme_id = b.id AND c.copie_id = ? ORDER BY b.id""",
             (copie_id,),
         ).fetchall()
-        max_points = sum(float(row["points"]) for row in rubric)
+        max_points = sum(my_float(row["points"]) for row in rubric)
         subject_row = db.execute("SELECT contenu FROM sujet LIMIT 1").fetchone()
         answer_row = db.execute("SELECT contenu FROM corrige LIMIT 1").fetchone()
         subject = _report_text(subject_row[0] if subject_row else "")
@@ -369,7 +375,7 @@ def generate_student_pdf(
                FROM corrections GROUP BY copie_id
                HAVING COUNT(CASE WHEN validee_par_prof = 1 THEN note_prof ELSE note_llm END) > 0"""
         ).fetchall()
-        averages = [float(row["total"]) for row in totals]
+        averages = [my_float(row["total"]) for row in totals]
 
     raw_subject_sections = _sections(subject, _SUBJECT_MARKER)
     raw_answer_sections = _sections(answer_key, _QUESTION_HEADING)
@@ -383,8 +389,9 @@ def generate_student_pdf(
         question: _strip_section_markers(section)
         for question, section in raw_answer_sections.items()
     }
+
     raw_scores = [
-        float(row["note_prof"] if row["validee_par_prof"] else row["note_llm"])
+        my_float(row["note_prof"] if row["validee_par_prof"] else row["note_llm"])
         for row in rubric
         if (row["note_prof"] if row["validee_par_prof"] else row["note_llm"]) is not None
     ]
