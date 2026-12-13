@@ -446,7 +446,7 @@ def generate_student_pdf(
                         if transformed_grade20 is not None
                         else "Non notée"
                     ),
-                    "crop_image_path": _image_path(
+                    "crop_image_path": "" if report_mode == "short" else _image_path(
                         project_dir,
                         (
                             row["crop_image_path"]

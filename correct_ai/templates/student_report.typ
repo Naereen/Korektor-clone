@@ -95,11 +95,11 @@
 #block(width: 100%, fill: rgb("#f0f6f3"), inset: 13pt, radius: 3pt)[
   #grid(
     columns: (1fr, 1fr), gutter: 12pt,
-    [*Nom :* #text(get-field(data, "nom", default-data.nom))],
+    [*NOM :* #text(get-field(data, "nom", default-data.nom))],
     [*Prénom :* #text(get-field(data, "prenom", default-data.prenom))],
-    [*Note globale :* #text(get-field(data, "note_globale", default-data.note_globale))],
+    [*Note globale (brute) :* #text(get-field(data, "note_globale", default-data.note_globale))],
     [*Moyenne de classe :* #text(get-field(data, "moyenne_promotion", default-data.moyenne_promotion))],
-    [*Note sur 20 :* #text(get-field(data, "note_sur_20", default-data.note_sur_20))],
+    [*Note sur 20 (brute) :* #text(get-field(data, "note_sur_20", default-data.note_sur_20))],
     [*Moyenne sur 20 :* #text(get-field(data, "moyenne_sur_20", default-data.moyenne_sur_20))],
   )
 ]
@@ -118,6 +118,7 @@
 }
 
 #for question in get-field(data, "questions", ()) {
+  pagebreak()
   [
     #for title in get-field(question, "section_titles", ()) {
       text(size: 15pt, weight: "bold", fill: ink)[#rich-text-noreponse(title)]
@@ -140,7 +141,7 @@
     #if get-field(question, "appreciation", "") != "" {
       panel("Appréciation du correcteur", rich-text-comment(get-field(question, "appreciation", "")), rgb("#fdf0ef"), rgb("#ba3835"))
     }
-    #if get-field(question, "crop_image_path", "") != "" {
+    #if report-mode == "long" and get-field(question, "crop_image_path", "") != "" {
       v(8pt)
       align(center)[
         #image(get-field(question, "crop_image_path", ""), width: 75%)
@@ -149,6 +150,5 @@
     #v(13pt)
     #line(length: 100%, stroke: 0.5pt + rgb("#d8e3df"))
     #v(13pt)
-    #pagebreak()
   ]
 }

@@ -139,6 +139,7 @@
   #text(fill: muted)[Aucune question disponible.]
 ]
 #for question in data.questions {
+  pagebreak()
   block(width: 100%, breakable: false, sticky: true)[
     #text(size: 14pt, weight: "bold")[#text(question.titre)]
     #h(1fr)
@@ -168,5 +169,4 @@
   v(14pt)
   line(length: 100%, stroke: 0.5pt + line-color)
   v(8pt)
-  pagebreak()
 }

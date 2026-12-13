@@ -235,6 +235,14 @@ def test_generate_short_student_pdf(tmp_path):
     assert "Remarque courte" in text
     assert "Énoncé visible seulement en long" not in text
     assert "Corrigé caché en court" not in text
+    source_dir = tmp_path / "rapports_typst" / "copie_01"
+    source_data = json.loads(
+        (source_dir / "data_copie_01.json").read_text(encoding="utf-8")
+    )
+    assert all(
+        question["crop_image_path"] == ""
+        for question in source_data["questions"]
+    )
 
 
 def test_generate_student_pdf_rejects_unknown_copy(tmp_path):
