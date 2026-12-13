@@ -71,17 +71,30 @@ def test_db_with_full_data(tmp_path):
     copies_dir = test_dir / "copies_anonymes_validees"
     copies_dir.mkdir()
 
-    # Copier les 3 premières copies
+    # Build 3 self-contained copies instead of depending on ignored local example data.
     for i in range(1, 4):
         src_copy_dir = os.path.join(EXEMPLE_DIR, "copies_anonymes_validees", f"Copie_{i:02d}")
         if os.path.exists(src_copy_dir):
             dst_copy_dir = copies_dir / f"Copie_{i:02d}"
             shutil.copytree(src_copy_dir, dst_copy_dir)
+        else:
+            dst_copy_dir = copies_dir / f"Copie_{i:02d}"
+            dst_copy_dir.mkdir()
+            (dst_copy_dir / "extraction.md").write_text(
+                f"# Copie {i}\nRéponse étudiant de test.",
+                encoding="utf-8",
+            )
 
         # Copier le PDF aussi
         src_pdf = os.path.join(EXEMPLE_DIR, "copies_anonymes_validees", f"Copie_{i:02d}.pdf")
         if os.path.exists(src_pdf):
             shutil.copy(src_pdf, copies_dir / f"Copie_{i:02d}.pdf")
+        else:
+            pdf = pymupdf.open()
+            page = pdf.new_page()
+            page.insert_text((72, 72), f"Copie {i}")
+            pdf.save(copies_dir / f"Copie_{i:02d}.pdf")
+            pdf.close()
 
     # Initialiser la base
     db = get_db(str(test_dir))

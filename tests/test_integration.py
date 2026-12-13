@@ -10,6 +10,7 @@ import shutil
 import sys
 
 import pytest
+import pymupdf
 
 # Ajouter le répertoire parent au path
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -62,11 +63,24 @@ def integration_test_dir(tmp_path):
         if os.path.exists(src_copy_dir):
             dst_copy_dir = copies_dir / f"Copie_{i:02d}"
             shutil.copytree(src_copy_dir, dst_copy_dir)
+        else:
+            dst_copy_dir = copies_dir / f"Copie_{i:02d}"
+            dst_copy_dir.mkdir()
+            (dst_copy_dir / "extraction.md").write_text(
+                f"# Copie {i}\nRéponse étudiant de test.",
+                encoding="utf-8",
+            )
 
         # Copier le PDF
         src_pdf = os.path.join(EXEMPLE_DIR, "copies_anonymes_validees", f"Copie_{i:02d}.pdf")
         if os.path.exists(src_pdf):
             shutil.copy(src_pdf, copies_dir / f"Copie_{i:02d}.pdf")
+        else:
+            pdf = pymupdf.open()
+            page = pdf.new_page()
+            page.insert_text((72, 72), f"Copie {i}")
+            pdf.save(copies_dir / f"Copie_{i:02d}.pdf")
+            pdf.close()
 
     return str(test_dir)
 
