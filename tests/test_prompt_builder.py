@@ -89,8 +89,11 @@ def previous_corrections_data():
 # Import de la vraie fonction
 # =============================================================================
 
-from correct_ai.prompt_builder import (build_bbox_refinement_prompt, build_incremental_prompt,
-                                       build_simple_prompt)
+from correct_ai.prompt_builder import (
+    build_bbox_refinement_prompt,
+    build_incremental_prompt,
+    build_simple_prompt,
+)
 
 # =============================================================================
 # Tests de build_incremental_prompt (2.1)

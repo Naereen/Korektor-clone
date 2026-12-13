@@ -17,9 +17,20 @@ sys.path.insert(0, PROJECT_ROOT)
 sys.path.insert(0, os.path.join(PROJECT_ROOT, "correct_ai"))
 
 from correct_ai.batch_correction_v2 import correct_all_incremental, correct_copy_incremental_mock
-from correct_ai.database import (get_bareme, get_corrige, get_db, get_previous_corrections,
-                                 get_sujet, init_db, load_all_extractions, load_bareme,
-                                 load_corrige, load_sujet, save_correction, save_extraction)
+from correct_ai.database import (
+    get_bareme,
+    get_corrige,
+    get_db,
+    get_previous_corrections,
+    get_sujet,
+    init_db,
+    load_all_extractions,
+    load_bareme,
+    load_corrige,
+    load_sujet,
+    save_correction,
+    save_extraction,
+)
 
 EXEMPLE_DIR = os.path.join(PROJECT_ROOT, "exemple")
 

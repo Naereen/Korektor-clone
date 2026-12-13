@@ -40,8 +40,16 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import pymupdf
-from flask import (Flask, jsonify, redirect, render_template, request, send_file,
-                   send_from_directory, url_for)
+from flask import (
+    Flask,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    send_from_directory,
+    url_for,
+)
 from pypdf import PdfReader, PdfWriter
 
 # Import local modules when the file is launched directly.
@@ -62,9 +70,18 @@ from database import get_bareme as db_get_bareme
 from database import get_corrige as db_get_corrige
 from database import get_db
 from database import get_sujet as db_get_sujet
-from llm_providers import (DEFAULT_PROVIDER, PROVIDERS, LLMErrorCategory, LLMProviderError, ask_llm,
-                           classify_llm_error, get_provider, llm_error_http_status,
-                           log_llm_provider_error, set_default_provider)
+from llm_providers import (
+    DEFAULT_PROVIDER,
+    PROVIDERS,
+    LLMErrorCategory,
+    LLMProviderError,
+    ask_llm,
+    classify_llm_error,
+    get_provider,
+    llm_error_http_status,
+    log_llm_provider_error,
+    set_default_provider,
+)
 
 from correct_ai.pdf_builder import generate_student_pdf
 
@@ -1157,9 +1174,7 @@ class BatchJob:
         if self.running:
             return False
         actual_copy_ids = [
-            copy_id
-            for copy_id in _copy_ids_for_project(project_dir)
-            if start <= copy_id <= end
+            copy_id for copy_id in _copy_ids_for_project(project_dir) if start <= copy_id <= end
         ]
         if not actual_copy_ids:
             actual_copy_ids = list(range(start, end + 1))
@@ -1572,7 +1587,9 @@ def _latest_backup(project_dir):
     if not candidates:
         return None
     _, path = max(candidates, key=lambda item: item[0])
-    return datetime.fromtimestamp(max(candidates, key=lambda item: item[0])[0], timezone.utc).isoformat()
+    return datetime.fromtimestamp(
+        max(candidates, key=lambda item: item[0])[0], timezone.utc
+    ).isoformat()
 
 
 def _copy_has_extraction(project_dir, copy_id):
@@ -1612,7 +1629,9 @@ def _batch_preflight(job_type, start, end, force):
     except (TypeError, ValueError):
         raise ValueError("Les bornes doivent être des entiers.")
     if start_id < 1 or end_id > max(existing) or start_id > end_id:
-        raise ValueError(f"Plage invalide : utilisez des copies réelles entre 1 et {max(existing)}.")
+        raise ValueError(
+            f"Plage invalide : utilisez des copies réelles entre 1 et {max(existing)}."
+        )
     if end_id - start_id + 1 > 5000:
         raise ValueError("La plage demandée est trop grande (maximum 5000 numéros).")
     if not isinstance(force, bool):
@@ -1686,10 +1705,7 @@ def _batch_preflight(job_type, start, end, force):
             )
 
     provider = get_provider(config.inference_provider)
-    api_key_configured = (
-        provider.api_key_env is None
-        or bool(os.getenv(provider.api_key_env))
-    )
+    api_key_configured = provider.api_key_env is None or bool(os.getenv(provider.api_key_env))
     if not api_key_configured:
         blocks.append(
             f"Clé API absente pour le fournisseur {provider.name} "
@@ -1787,9 +1803,7 @@ def _batch_preflight(job_type, start, end, force):
             f"{len(overwrite_ids)} copie(s)."
         )
     if skipped_ids:
-        warnings.append(
-            f"{len(skipped_ids)} copie(s) seraient ignorées sans Force."
-        )
+        warnings.append(f"{len(skipped_ids)} copie(s) seraient ignorées sans Force.")
     if preserved_ids:
         warnings.append(
             "OCR : les extractions vérifiées manuellement des copies "
@@ -1851,16 +1865,21 @@ def batch_preflight():
     """Return a read-only preflight for an OCR or correction batch."""
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
-        return jsonify({
-            "ready": False,
-            "blocks": ["Payload JSON invalide."],
-            "warnings": [],
-            "summary": {},
-            "provider": {},
-            "missing_files": [],
-            "missing_data": [],
-            "checked_at": datetime.now(timezone.utc).isoformat(),
-        }), 400
+        return (
+            jsonify(
+                {
+                    "ready": False,
+                    "blocks": ["Payload JSON invalide."],
+                    "warnings": [],
+                    "summary": {},
+                    "provider": {},
+                    "missing_files": [],
+                    "missing_data": [],
+                    "checked_at": datetime.now(timezone.utc).isoformat(),
+                }
+            ),
+            400,
+        )
     try:
         result, status = _batch_preflight(
             data.get("type"),
@@ -1869,29 +1888,39 @@ def batch_preflight():
             data.get("force", False),
         )
     except (TypeError, ValueError) as error:
-        return jsonify({
-            "ready": False,
-            "blocks": [str(error)],
-            "warnings": [],
-            "summary": {},
-            "provider": {},
-            "missing_files": [],
-            "missing_data": [],
-            "checked_at": datetime.now(timezone.utc).isoformat(),
-        }), 400
+        return (
+            jsonify(
+                {
+                    "ready": False,
+                    "blocks": [str(error)],
+                    "warnings": [],
+                    "summary": {},
+                    "provider": {},
+                    "missing_files": [],
+                    "missing_data": [],
+                    "checked_at": datetime.now(timezone.utc).isoformat(),
+                }
+            ),
+            400,
+        )
     except Exception as error:
         logging.getLogger("korektor").exception("Technical preflight failure")
-        return jsonify({
-            "ready": False,
-            "blocks": ["Erreur technique lors du pré-vol."],
-            "warnings": [],
-            "summary": {},
-            "provider": {},
-            "missing_files": [],
-            "missing_data": [],
-            "technical_details": f"{type(error).__name__}: {error}",
-            "checked_at": datetime.now(timezone.utc).isoformat(),
-        }), 500
+        return (
+            jsonify(
+                {
+                    "ready": False,
+                    "blocks": ["Erreur technique lors du pré-vol."],
+                    "warnings": [],
+                    "summary": {},
+                    "provider": {},
+                    "missing_files": [],
+                    "missing_data": [],
+                    "technical_details": f"{type(error).__name__}: {error}",
+                    "checked_at": datetime.now(timezone.utc).isoformat(),
+                }
+            ),
+            500,
+        )
     return jsonify(result), status
 
 
@@ -1922,19 +1951,29 @@ def batch_start():
     except (TypeError, ValueError) as error:
         return jsonify({"success": False, "error": str(error)}), 400
     if preflight_status != 200 or not preflight["ready"]:
-        return jsonify({
-            "success": False,
-            "error": "Pré-vol bloquant.",
-            "blocks": preflight["blocks"],
-        }), 409
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": "Pré-vol bloquant.",
+                    "blocks": preflight["blocks"],
+                }
+            ),
+            409,
+        )
 
     if force and preflight["summary"].get("would_be_overwritten", 0) > 0:
         if data.get("preflight_confirmed") is not True:
-            return jsonify({
-                "success": False,
-                "error": "Confirmation du pré-vol obligatoire avant écrasement.",
-                "blocks": ["Le pré-vol doit être confirmé avant tout écrasement."],
-            }), 409
+            return (
+                jsonify(
+                    {
+                        "success": False,
+                        "error": "Confirmation du pré-vol obligatoire avant écrasement.",
+                        "blocks": ["Le pré-vol doit être confirmé avant tout écrasement."],
+                    }
+                ),
+                409,
+            )
         project_dir = os.path.abspath(os.path.realpath(config.project_dir))
         try:
             backup_path = database.backup_project_db(
@@ -1970,12 +2009,17 @@ def batch_start():
                 "Sauvegarde obligatoire avant Force échouée: %s",
                 type(error).__name__,
             )
-            return jsonify({
-                "success": False,
-                "error": "Sauvegarde obligatoire échouée; le traitement n'a pas démarré.",
-                "blocks": ["Sauvegarde avant Force obligatoire."],
-                "backup_error": type(error).__name__,
-            }), 500
+            return (
+                jsonify(
+                    {
+                        "success": False,
+                        "error": "Sauvegarde obligatoire échouée; le traitement n'a pas démarré.",
+                        "blocks": ["Sauvegarde avant Force obligatoire."],
+                        "backup_error": type(error).__name__,
+                    }
+                ),
+                500,
+            )
 
     # Determine a range from the copies that actually exist.  This keeps the
     # endpoint independent from assumptions about contiguous copy numbering.

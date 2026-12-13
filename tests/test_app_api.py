@@ -285,7 +285,9 @@ def _seed_preflight_project(project, copy_ids=(1, 3, 5), correction_counts=None)
 
     conn = get_db(str(project))
     init_db(conn)
-    conn.execute("INSERT OR REPLACE INTO bareme (id, question, texte_question, type_qcm, reponse_attendue, points) VALUES (1, '1', 'Question 1', 0, 'Réponse', 10)")
+    conn.execute(
+        "INSERT OR REPLACE INTO bareme (id, question, texte_question, type_qcm, reponse_attendue, points) VALUES (1, '1', 'Question 1', 0, 'Réponse', 10)"
+    )
     for copy_id in copy_ids:
         conn.execute(
             "INSERT OR REPLACE INTO copies (id, extraction_texte, extraction_verified) VALUES (?, ?, ?)",

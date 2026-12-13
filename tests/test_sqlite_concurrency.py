@@ -10,9 +10,18 @@ import time
 
 import pytest
 
-from correct_ai.database import (backup_project_db, begin_immediate, get_db, init_db, project_key,
-                                 project_lock, replace_corrections_for_copy, restore_atomic,
-                                 retry_locked, verify_sqlite_database)
+from correct_ai.database import (
+    backup_project_db,
+    begin_immediate,
+    get_db,
+    init_db,
+    project_key,
+    project_lock,
+    replace_corrections_for_copy,
+    restore_atomic,
+    retry_locked,
+    verify_sqlite_database,
+)
 
 
 def seed_project(project, copy_ids=(1,), bareme_ids=(1,)):

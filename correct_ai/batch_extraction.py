@@ -24,11 +24,19 @@ import pymupdf
 import requests
 
 try:
-    from .llm_providers import (_render_pdf_page_jpeg, ask_llm_with_image_data,
-                                ask_llm_with_user_content, get_provider)
+    from .llm_providers import (
+        _render_pdf_page_jpeg,
+        ask_llm_with_image_data,
+        ask_llm_with_user_content,
+        get_provider,
+    )
 except ImportError:  # Support direct execution as a script.
-    from llm_providers import (_render_pdf_page_jpeg, ask_llm_with_image_data,
-                               ask_llm_with_user_content, get_provider)
+    from llm_providers import (
+        _render_pdf_page_jpeg,
+        ask_llm_with_image_data,
+        ask_llm_with_user_content,
+        get_provider,
+    )
 
 BASE_DIR = "copies_anonymes_validees"
 
