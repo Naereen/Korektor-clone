@@ -3,14 +3,10 @@
 import pytest
 from PIL import Image
 
-from correct_ai.image_processing import (
-    crop_and_annotate_question,
-    crop_and_annotate_question_locations,
-    crop_for_bbox_refinement,
-    is_valid_question_box,
-    qwen_bbox_to_pixels,
-    qwen_crop_bbox_to_page,
-)
+from correct_ai.image_processing import (crop_and_annotate_question,
+                                         crop_and_annotate_question_locations,
+                                         crop_for_bbox_refinement, is_valid_question_box,
+                                         qwen_bbox_to_pixels, qwen_crop_bbox_to_page)
 
 
 def test_qwen_bbox_to_pixels_uses_xy_order():

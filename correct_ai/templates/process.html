@@ -27,8 +27,8 @@
                 <h6>1. Extraction OCR (LLM)</h6>
                 <p class="text-muted small">Convertit les PDF manuscrits en Markdown.</p>
                 <div class="d-grid gap-2">
-                    <button id="btn-extract" class="btn btn-warning" onclick="startBatch('extraction')">
-                        <i class="bi bi-file-text"></i> Lancer l'extraction
+                    <button id="btn-extract" class="btn btn-warning" onclick="openBatchPreflight('ocr')">
+                        <i class="bi bi-shield-check"></i> Pré-vol OCR
                     </button>
                 </div>
 
@@ -42,8 +42,8 @@
                     </label>
                 </div>
                 <div class="d-grid gap-2">
-                    <button id="btn-correct" class="btn btn-success" onclick="startBatch('correction')">
-                        <i class="bi bi-check-circle"></i> Lancer la correction
+                    <button id="btn-correct" class="btn btn-success" onclick="openBatchPreflight('correction')">
+                        <i class="bi bi-shield-check"></i> Pré-vol Correction
                     </button>
                 </div>
 
@@ -78,23 +78,133 @@
         </div>
     </div>
 </div>
+
+<div class="modal fade" id="batch-preflight-modal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title">Pré-vol du lot</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body" id="batch-preflight-content">Pré-vol en cours...</div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal" onclick="batchPreflightData=null">Annuler</button>
+                <button type="button" id="btn-batch-launch" class="btn btn-primary" disabled onclick="startBatch()">Lancer le traitement</button>
+            </div>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block extra_js %}
 <script>
     let pollInterval = null;
+    let batchPreflightType = null;
+    let batchPreflightData = null;
 
-    async function startBatch(type) {
+    function formatBatchBytes(bytes) {
+        if (bytes == null) return 'Non disponible';
+        if (bytes < 1024) return bytes + ' o';
+        if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' Kio';
+        if (bytes < 1073741824) return (bytes / 1048576).toFixed(1) + ' Mio';
+        return (bytes / 1073741824).toFixed(2) + ' Gio';
+    }
+
+    function openBatchPreflight(type) {
+        batchPreflightType = type;
+        batchPreflightData = null;
+        document.getElementById('btn-batch-launch').disabled = true;
+        new bootstrap.Modal(document.getElementById('batch-preflight-modal')).show();
+        runBatchPreflight();
+    }
+
+    async function runBatchPreflight() {
+        const startVal = document.getElementById('range-start').value;
+        const endVal = document.getElementById('range-end').value;
+        const forceVal = batchPreflightType === 'correction'
+            ? document.getElementById('force-correct').checked
+            : false;
+        document.getElementById('batch-preflight-content').innerHTML =
+            '<div class="text-center text-muted py-4">Pré-vol en cours...</div>';
+        try {
+            const res = await fetch('/api/batch/preflight', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    type: batchPreflightType,
+                    start: startVal ? parseInt(startVal) : null,
+                    end: endVal ? parseInt(endVal) : null,
+                    force: forceVal
+                })
+            });
+            batchPreflightData = await res.json();
+            renderBatchPreflight();
+        } catch (error) {
+            batchPreflightData = {
+                ready: false,
+                blocks: ['Erreur réseau pendant le pré-vol.'],
+                warnings: [],
+                summary: {},
+                provider: {},
+                missing_files: [],
+                missing_data: [],
+                technical_details: String(error)
+            };
+            renderBatchPreflight();
+        }
+    }
+
+    function renderBatchPreflight() {
+        const data = batchPreflightData || {};
+        const s = data.summary || {}, p = data.provider || {};
+        const rows = [
+            ['Copies trouvées', s.copies_found],
+            ['Plage demandée', `${s.range_start ?? '-'}-${s.range_end ?? '-'}`],
+            ['Copies réelles dans la plage', s.copies_in_range],
+            ['Modèle / fournisseur', `${p.model ?? '-'} / ${p.name ?? '-'}`],
+            ['Clé API', p.api_key_configured ? 'Configurée' : 'Absente'],
+            ['Déjà corrigées', s.already_corrected],
+            ['Partiellement corrigées', s.partially_corrected],
+            ['Sans correction', s.not_corrected],
+            ['Écrasées en Force', s.would_be_overwritten],
+            ['Ignorées sans Force', s.would_be_skipped],
+            ['Appels LLM estimés', s.llm_calls_estimated],
+            ['Tokens entrants/sortants', `${s.input_tokens_estimated ?? 'N/A'} / ${s.output_tokens_estimated ?? 'N/A'}`],
+            ['Coût estimé', s.cost_estimated ?? 'Tarification fiable non disponible'],
+            ['Espace disponible', formatBatchBytes(s.disk_available_bytes)],
+            ['Volume résultats utilisé', formatBatchBytes(s.project_disk_usage_bytes)],
+            ['Dernière sauvegarde', s.last_backup_at ?? 'Aucune sauvegarde connue']
+        ];
+        const readyHtml = rows.map(([label, value]) =>
+            `<div class="d-flex justify-content-between border-bottom py-1"><span>${label}</span><strong>${value ?? '-'}</strong></div>`
+        ).join('');
+        const warnings = data.warnings || [], blocks = data.blocks || [];
+        const warningHtml = warnings.length ? `<ul>${warnings.map(v => `<li>${v}</li>`).join('')}</ul>` : '<p class="text-muted mb-0">Aucun avertissement.</p>';
+        const blockHtml = blocks.length ? `<ul>${blocks.map(v => `<li>${v}</li>`).join('')}</ul>` : '<p class="text-muted mb-0">Aucune erreur bloquante.</p>';
+        const confirmHtml = warnings.length
+            ? `<div class="form-check mt-3"><input class="form-check-input" type="checkbox" id="batch-warning-confirm"><label class="form-check-label" for="batch-warning-confirm">J’ai lu les avertissements et confirme explicitement.</label></div>`
+            : '';
+        document.getElementById('batch-preflight-content').innerHTML =
+            `<div class="row g-3"><div class="col-md-7"><div class="border rounded p-3"><h6 class="text-success">Prêt</h6>${readyHtml}</div></div>
+            <div class="col-md-5"><div class="border rounded p-3 mb-3 bg-warning-subtle"><h6>Avertissements</h6>${warningHtml}</div>
+            <div class="border rounded p-3 bg-danger-subtle"><h6>Erreurs bloquantes</h6>${blockHtml}${data.technical_details ? `<details><summary>Détails techniques</summary><pre>${data.technical_details}</pre></details>` : ''}</div></div></div>${confirmHtml}`;
+        const confirm = document.getElementById('batch-warning-confirm');
+        if (confirm) confirm.addEventListener('change', updateBatchLaunch);
+        updateBatchLaunch();
+    }
+
+    function updateBatchLaunch() {
+        if (!batchPreflightData) return;
+        const confirm = document.getElementById('batch-warning-confirm');
+        document.getElementById('btn-batch-launch').disabled =
+            !batchPreflightData.ready || (confirm && !confirm.checked);
+    }
+
+    async function startBatch() {
+        if (!batchPreflightData || !batchPreflightData.ready) return;
+        const confirm = document.getElementById('batch-warning-confirm');
+        if (confirm && !confirm.checked) return;
+        const type = batchPreflightType;
         const startVal = document.getElementById('range-start').value;
         const endVal = document.getElementById('range-end').value;
         const forceVal = document.getElementById('force-correct').checked;
-
-        let msg = `Confirmez-vous le lancement du traitement : ${type} ?`;
-        if (startVal || endVal) {
-            msg += `\nPlage : copie ${startVal || '?'} à ${endVal || '?'}`;
-        }
-
-        if (!confirm(msg)) return;
 
         try {
             const res = await fetch('/api/batch/start', {
@@ -104,12 +214,14 @@
                     type: type,
                     start: startVal ? parseInt(startVal) : null,
                     end: endVal ? parseInt(endVal) : null,
-                    force: forceVal
+                    force: type === 'correction' ? forceVal : false,
+                    preflight_confirmed: true
                 })
             });
             const data = await res.json();
 
             if (data.success) {
+                bootstrap.Modal.getInstance(document.getElementById('batch-preflight-modal'))?.hide();
                 startPolling();
             } else {
                 alert("Erreur : " + data.error);
@@ -171,6 +283,17 @@
     }
 
     // Check status on load in case verify refresh
+    for (const element of [
+        document.getElementById('range-start'),
+        document.getElementById('range-end'),
+        document.getElementByById('force-correct')
+    ]) {
+        element.addEventListener('input', () => {
+            if (document.getElementById('batch-preflight-modal').classList.contains('show')) {
+                runBatchPreflight();
+            }
+        });
+    }
     updateStatus();
 
 </script>

@@ -19,29 +19,13 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, PROJECT_ROOT)
 sys.path.insert(0, os.path.join(PROJECT_ROOT, "correct_ai"))
 
-from correct_ai.batch_correction_v2 import (
-    CopyCorrectionStatus,
-    _ocr_text_for_page,
-    _prepare_correction_data,
-    _valid_bounding_boxes,
-    correct_copy_incremental,
-    correct_copy_incremental_mock,
-    parse_llm_response,
-)
-from correct_ai.database import (
-    get_bareme,
-    get_corrige,
-    get_db,
-    get_note_for_copy,
-    get_previous_corrections,
-    get_sujet,
-    init_db,
-    load_all_extractions,
-    load_bareme,
-    load_corrige,
-    load_sujet,
-    save_correction,
-)
+from correct_ai.batch_correction_v2 import (CopyCorrectionStatus, _ocr_text_for_page,
+                                            _prepare_correction_data, _valid_bounding_boxes,
+                                            correct_copy_incremental, correct_copy_incremental_mock,
+                                            parse_llm_response)
+from correct_ai.database import (get_bareme, get_corrige, get_db, get_note_for_copy,
+                                 get_previous_corrections, get_sujet, init_db, load_all_extractions,
+                                 load_bareme, load_corrige, load_sujet, save_correction)
 from correct_ai.llm_providers import ProviderConfig
 from correct_ai.prompt_builder import build_incremental_prompt
 

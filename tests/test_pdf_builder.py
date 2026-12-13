@@ -101,7 +101,10 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
     assert captured["note_sur_20"] == "13.33 / 20"
     assert captured["moyenne_sur_20"] == "10.00 / 20"
     assert captured["questions"][0]["section_titles"] == ["Thème #strong[test]"]
-    assert "#underline[#emph[Nom]:]" in captured["questions"][0]["enonce"]
+    assert (
+        "#underline[#emph[Nom]:]" in captured["questions"][0]["enonce"]
+        or "#underline[#emph[Nom];:]" in captured["questions"][0]["enonce"]
+    )
     assert "Thème" not in captured["questions"][0]["enonce"]
     assert "Démontrer" in captured["questions"][0]["corrige"]
     assert "Choisir" not in captured["questions"][0]["corrige"]

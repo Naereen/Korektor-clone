@@ -270,6 +270,162 @@ def test_batch_api_rejects_invalid_payload(project_client):
     )
 
 
+def _seed_preflight_project(project, copy_ids=(1, 3, 5), correction_counts=None):
+    """Create the minimal preflight fixture used by API tests."""
+    copies = project / "copies_anonymes_validees"
+    copies.mkdir(exist_ok=True)
+    for copy_id in copy_ids:
+        (copies / f"Copie_{copy_id}.pdf").touch()
+        copy_dir = copies / f"Copie_{copy_id}"
+        copy_dir.mkdir(exist_ok=True)
+        (copy_dir / "extraction.md").write_text("Réponse OCR", encoding="utf-8")
+    (project / "sujet.md").write_text("# Sujet", encoding="utf-8")
+    (project / "corrige.md").write_text("# Corrigé", encoding="utf-8")
+    (project / "bareme.csv").write_text("question,points\n1,10\n", encoding="utf-8")
+
+    conn = get_db(str(project))
+    init_db(conn)
+    conn.execute("INSERT OR REPLACE INTO bareme (id, question, texte_question, type_qcm, reponse_attendue, points) VALUES (1, '1', 'Question 1', 0, 'Réponse', 10)")
+    for copy_id in copy_ids:
+        conn.execute(
+            "INSERT OR REPLACE INTO copies (id, extraction_texte, extraction_verified) VALUES (?, ?, ?)",
+            [copy_id, "Réponse OCR", 1 if copy_id == 1 else 0],
+        )
+    for copy_id, count in (correction_counts or {}).items():
+        for bareme_id in range(1, count + 1):
+            conn.execute(
+                "INSERT OR REPLACE INTO corrections (copie_id, bareme_id, reponse_etudiant, note_llm) VALUES (?, ?, ?, ?)",
+                [copy_id, bareme_id, "Réponse", 10],
+            )
+    conn.commit()
+    conn.close()
+
+
+def test_batch_preflight_complete_and_read_only(project_client, monkeypatch):
+    client, project = project_client
+    _seed_preflight_project(project)
+    monkeypatch.setenv("ILAAS_API_KEY", "test-key")
+    db_path = project / "korektor.db"
+    db_before = db_path.read_bytes()
+    response = client.post(
+        "/api/batch/preflight",
+        json={"type": "ocr", "start": 1, "end": 5, "force": False},
+    )
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["ready"] is True
+    assert data["summary"]["copies_found"] == 3
+    assert data["summary"]["copies_in_range"] == 3
+    assert data["summary"]["cost_estimated"] is None
+    assert db_path.read_bytes() == db_before
+    assert "test-key" not in json.dumps(data)
+
+
+def test_batch_preflight_missing_files_and_no_api_key(project_client, monkeypatch):
+    client, project = project_client
+    (project / "copies_anonymes_validees").mkdir(exist_ok=True)
+    (project / "copies_anonymes_validees" / "Copie_1.pdf").touch()
+    monkeypatch.setattr(app_module.config, "inference_provider", "ILAAS_OSS")
+    monkeypatch.delenv("ILAAS_API_KEY", raising=False)
+    response = client.post(
+        "/api/batch/preflight",
+        json={"type": "correction", "start": 1, "end": 1, "force": False},
+    )
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["ready"] is False
+    assert {"sujet.md", "corrige.md", "bareme.csv"}.issubset(set(data["missing_files"]))
+    assert data["provider"]["api_key_configured"] is False
+    assert "test-key" not in json.dumps(data)
+
+
+def test_batch_preflight_force_and_skip_counts(project_client, monkeypatch):
+    client, project = project_client
+    _seed_preflight_project(project, correction_counts={3: 1})
+    monkeypatch.setenv("ILAAS_API_KEY", "test-key")
+    force = client.post(
+        "/api/batch/preflight",
+        json={"type": "correction", "start": 1, "end": 5, "force": True},
+    ).get_json()
+    assert force["summary"]["already_corrected"] == 1
+    assert force["summary"]["would_be_overwritten"] == 1
+
+    skipped = client.post(
+        "/api/batch/preflight",
+        json={"type": "correction", "start": 1, "end": 5, "force": False},
+    ).get_json()
+    assert skipped["summary"]["already_corrected"] == 1
+    assert skipped["summary"]["would_be_skipped"] == 1
+
+
+def test_batch_preflight_partial_corrections_and_non_contiguous_ids(project_client, monkeypatch):
+    client, project = project_client
+    _seed_preflight_project(project, copy_ids=(1, 4, 9), correction_counts={4: 1})
+    conn = get_db(str(project))
+    conn.execute(
+        "INSERT OR REPLACE INTO bareme (id, question, texte_question, type_qcm, reponse_attendue, points) VALUES (2, '2', 'Question 2', 0, 'Réponse 2', 10)"
+    )
+    conn.commit()
+    conn.close()
+    monkeypatch.setenv("ILAAS_API_KEY", "test-key")
+    response = client.post(
+        "/api/batch/preflight",
+        json={"type": "correction", "start": 2, "end": 8, "force": False},
+    )
+    data = response.get_json()
+    assert data["summary"]["copies_found"] == 3
+    assert data["summary"]["copies_in_range"] == 1
+    assert data["summary"]["partially_corrected"] == 1
+
+
+def test_batch_preflight_invalid_range_and_concurrent_job(project_client, monkeypatch):
+    client, project = project_client
+    _seed_preflight_project(project)
+    monkeypatch.setenv("ILAAS_API_KEY", "test-key")
+    invalid = client.post(
+        "/api/batch/preflight",
+        json={"type": "ocr", "start": 8, "end": 9, "force": False},
+    )
+    assert invalid.status_code == 400
+
+    job = app_module.BatchJob()
+    job.running = True
+    project_key = app_module.database.project_key(str(project))
+    app_module._BATCH_JOBS_BY_PROJECT[project_key] = job
+    try:
+        response = client.post(
+            "/api/batch/preflight",
+            json={"type": "ocr", "start": 1, "end": 5, "force": False},
+        )
+        assert "déjà actif" in " ".join(response.get_json()["blocks"])
+    finally:
+        app_module._BATCH_JOBS_BY_PROJECT.pop(project_key, None)
+
+
+def test_forced_batch_backup_failure_blocks_launch(project_client, monkeypatch):
+    client, project = project_client
+    _seed_preflight_project(project)
+    monkeypatch.setenv("ILAAS_API_KEY", "test-key")
+
+    def fail_backup(*args, **kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(app_module.database, "backup_project_db", fail_backup)
+    response = client.post(
+        "/api/batch/start",
+        json={
+            "type": "ocr",
+            "start": 1,
+            "end": 5,
+            "force": True,
+            "preflight_confirmed": True,
+        },
+    )
+    assert response.status_code == 500
+    data = response.get_json()
+    assert "Sauvegarde obligatoire échouée" in data["error"]
+
+
 def test_batch_status_and_stop_without_job(project_client):
     """Batch status is readable and stopping an idle job returns a client error."""
     client, _ = project_client

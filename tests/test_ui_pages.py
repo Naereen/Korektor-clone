@@ -50,6 +50,16 @@ class TestOcrPage:
         assert "/api/batch/status" in content
         assert "data.running" in content
 
+    def test_page_has_preflight_modal_and_recalculation(self, client):
+        content = client.get("/ocr").get_data(as_text=True)
+        assert 'id="preflight-modal"' in content
+        assert "/api/batch/preflight" in content
+        assert "Avertissements" in content
+        assert "Erreurs bloquantes" in content
+        assert "Dernière sauvegarde" in content
+        assert "runPreflight()" in content
+        assert "btn-launch-preflight" in content
+
     def test_successful_batch_advances_to_ocr_verification(self, client):
         """Ensure only a completed OCR batch advances to verification."""
         content = client.get("/ocr").data.decode("utf-8")
@@ -136,6 +146,15 @@ class TestCorrectionPage:
         content = resp.data.decode("utf-8")
         assert "/api/batch/status" in content
         assert "data.running" in content
+
+    def test_page_has_preflight_modal_and_recalculation(self, client):
+        content = client.get("/correction").get_data(as_text=True)
+        assert 'id="preflight-modal"' in content
+        assert "/api/batch/preflight" in content
+        assert "Avertissements" in content
+        assert "Erreurs bloquantes" in content
+        assert "Dernière sauvegarde" in content
+        assert "runPreflight()" in content
 
     def test_successful_batch_advances_to_validation(self, client):
         """Ensure only a completed correction batch advances to validation."""

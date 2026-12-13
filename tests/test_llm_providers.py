@@ -19,20 +19,10 @@ import pytest
 import requests
 from PIL import Image
 
-from correct_ai.llm_providers import (
-    PROVIDERS,
-    LLMErrorCategory,
-    LLMProviderError,
-    ProviderConfig,
-    ask_llm,
-    ask_llm_with_image,
-    ask_llm_with_image_data,
-    ask_llm_with_pdf,
-    ask_llm_with_progress,
-    classify_llm_error,
-    get_provider,
-    pdf_to_base64_images,
-)
+from correct_ai.llm_providers import (PROVIDERS, LLMErrorCategory, LLMProviderError, ProviderConfig,
+                                      ask_llm, ask_llm_with_image, ask_llm_with_image_data,
+                                      ask_llm_with_pdf, ask_llm_with_progress, classify_llm_error,
+                                      get_provider, pdf_to_base64_images)
 
 
 class FakeResponse:

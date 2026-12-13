@@ -40,16 +40,8 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import pymupdf
-from flask import (
-    Flask,
-    jsonify,
-    redirect,
-    render_template,
-    request,
-    send_file,
-    send_from_directory,
-    url_for,
-)
+from flask import (Flask, jsonify, redirect, render_template, request, send_file,
+                   send_from_directory, url_for)
 from pypdf import PdfReader, PdfWriter
 
 # Import local modules when the file is launched directly.
@@ -70,18 +62,9 @@ from database import get_bareme as db_get_bareme
 from database import get_corrige as db_get_corrige
 from database import get_db
 from database import get_sujet as db_get_sujet
-from llm_providers import (
-    DEFAULT_PROVIDER,
-    PROVIDERS,
-    LLMErrorCategory,
-    LLMProviderError,
-    ask_llm,
-    classify_llm_error,
-    get_provider,
-    llm_error_http_status,
-    log_llm_provider_error,
-    set_default_provider,
-)
+from llm_providers import (DEFAULT_PROVIDER, PROVIDERS, LLMErrorCategory, LLMProviderError, ask_llm,
+                           classify_llm_error, get_provider, llm_error_http_status,
+                           log_llm_provider_error, set_default_provider)
 
 from correct_ai.pdf_builder import generate_student_pdf
 
@@ -1173,6 +1156,13 @@ class BatchJob:
         # on this object because the browser polls them through /api/batch/status.
         if self.running:
             return False
+        actual_copy_ids = [
+            copy_id
+            for copy_id in _copy_ids_for_project(project_dir)
+            if start <= copy_id <= end
+        ]
+        if not actual_copy_ids:
+            actual_copy_ids = list(range(start, end + 1))
         job_kind = _batch_job_kind(job_type, force=force)
         if not try_acquire_project_job(project_dir, job_kind):
             return False
@@ -1190,7 +1180,7 @@ class BatchJob:
         self._batch_started_at = time.monotonic()
         self._batch_elapsed_seconds = 0
         self.completed_copies = 0
-        self.total_copies = end - start + 1
+        self.total_copies = len(actual_copy_ids)
         self.copy_results = []
         self.results = {
             "success": 0,
@@ -1275,12 +1265,12 @@ class BatchJob:
                     check_stop = lambda: self.stop_requested
 
                     if job_type == "extraction":
-                        for i in range(start, end + 1):
+                        for i in actual_copy_ids:
                             if self.stop_requested:
                                 print(">>> Interruption demandée par l'utilisateur.")
                                 break
 
-                            print(f"Processing Copy {i}/{end}...")
+                            print(f"Processing Copy {i}/{actual_copy_ids[-1]}...")
                             # Update progress BEFORE work starts on item
                             self.current_action = f"Extraction Copie {i}"
 
@@ -1359,7 +1349,7 @@ class BatchJob:
 
                         if sujet_exists and corrige_exists and bareme_exists:
                             print("Sujet, corrigé et barème déjà chargés dans la base")
-                            for i in range(start, end + 1):
+                            for i in actual_copy_ids:
                                 if self.stop_requested:
                                     print(">>> Interruption demandée par l'utilisateur.")
                                     break
@@ -1528,6 +1518,383 @@ def process_page():
     return render_template("process.html", active_page="process")
 
 
+def _copy_ids_for_project(project_dir):
+    """Read the actual copy IDs from Copie_<ID>.pdf files without assumptions."""
+    output_dir = os.path.join(project_dir, "copies_anonymes_validees")
+    ids = []
+    if os.path.isdir(output_dir):
+        for filename in os.listdir(output_dir):
+            if filename.startswith("Copie_") and filename.endswith(".pdf"):
+                try:
+                    ids.append(int(filename[6:-4]))
+                except (TypeError, ValueError):
+                    continue
+    return sorted(set(ids))
+
+
+def _read_only_db(project_dir):
+    db_path = os.path.join(project_dir, "korektor.db")
+    if not os.path.isfile(db_path):
+        return None
+    uri = Path(db_path).resolve().as_uri() + "?mode=ro"
+    conn = sqlite3.connect(uri, uri=True, timeout=database.DB_TIMEOUT_SECONDS)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _project_disk_usage(project_dir):
+    """Estimate only project data/results, excluding caches and prior backups."""
+    total = 0
+    skip_names = {".git", ".venv", "__pycache__", "backups", ".pytest_cache", ".ruff_cache"}
+    for root, dirs, files in os.walk(project_dir):
+        dirs[:] = [name for name in dirs if name not in skip_names]
+        for filename in files:
+            path = os.path.join(root, filename)
+            try:
+                if os.path.isfile(path):
+                    total += os.path.getsize(path)
+            except OSError:
+                continue
+    return total
+
+
+def _latest_backup(project_dir):
+    backup_dir = os.path.join(project_dir, "backups")
+    candidates = []
+    if os.path.isdir(backup_dir):
+        for filename in os.listdir(backup_dir):
+            if filename.endswith(".db"):
+                path = os.path.join(backup_dir, filename)
+                try:
+                    candidates.append((os.path.getmtime(path), path))
+                except OSError:
+                    continue
+    if not candidates:
+        return None
+    _, path = max(candidates, key=lambda item: item[0])
+    return datetime.fromtimestamp(max(candidates, key=lambda item: item[0])[0], timezone.utc).isoformat()
+
+
+def _copy_has_extraction(project_dir, copy_id):
+    copy_dir = os.path.join(project_dir, "copies_anonymes_validees", f"Copie_{copy_id}")
+    if os.path.isfile(os.path.join(copy_dir, "extraction.md")):
+        return True
+    try:
+        return any(
+            filename.startswith("page") and filename.endswith(".md")
+            for filename in os.listdir(copy_dir)
+        )
+    except OSError:
+        return False
+
+
+def _batch_preflight(job_type, start, end, force):
+    """Build a read-only batch preflight. Never call an LLM or initialize SQLite."""
+    project_dir = os.path.abspath(os.path.realpath(config.project_dir))
+    existing = _copy_ids_for_project(project_dir)
+    if not existing:
+        return {
+            "ready": False,
+            "blocks": ["Aucune copie trouvée."],
+            "warnings": [],
+            "summary": {},
+            "provider": {},
+            "missing_files": [],
+            "missing_data": [],
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+        }, 400
+
+    if isinstance(start, bool) or isinstance(end, bool):
+        raise ValueError("Les bornes doivent être des entiers.")
+    try:
+        start_id = int(start) if start is not None else min(existing)
+        end_id = int(end) if end is not None else max(existing)
+    except (TypeError, ValueError):
+        raise ValueError("Les bornes doivent être des entiers.")
+    if start_id < 1 or end_id > max(existing) or start_id > end_id:
+        raise ValueError(f"Plage invalide : utilisez des copies réelles entre 1 et {max(existing)}.")
+    if end_id - start_id + 1 > 5000:
+        raise ValueError("La plage demandée est trop grande (maximum 5000 numéros).")
+    if not isinstance(force, bool):
+        raise ValueError("Le mode Force doit être vrai ou faux.")
+    if job_type not in ("ocr", "correction", "extraction"):
+        raise ValueError("Type de job invalide.")
+    normalized_type = "ocr" if job_type in ("ocr", "extraction") else "correction"
+
+    range_ids = [copy_id for copy_id in existing if start_id <= copy_id <= end_id]
+    if not range_ids:
+        raise ValueError("Aucune copie réelle n'existe dans cette plage.")
+
+    missing_files = []
+    missing_data = []
+    for filename in ("sujet.md", "corrige.md"):
+        if not os.path.isfile(os.path.join(project_dir, filename)):
+            missing_files.append(filename)
+
+    bareme_csv = os.path.join(project_dir, "bareme.csv")
+    bareme_in_db = False
+    conn = _read_only_db(project_dir)
+    try:
+        if conn is not None:
+            try:
+                bareme_in_db = conn.execute("SELECT COUNT(*) FROM bareme").fetchone()[0] > 0
+            except sqlite3.Error:
+                bareme_in_db = False
+            if normalized_type == "correction":
+                try:
+                    bareme_count = conn.execute("SELECT COUNT(*) FROM bareme").fetchone()[0]
+                except sqlite3.Error:
+                    bareme_count = 0
+    finally:
+        if conn is not None:
+            conn.close()
+    if not os.path.isfile(bareme_csv) and not bareme_in_db:
+        missing_files.append("bareme.csv")
+        missing_data.append("barème SQLite ou bareme.csv")
+
+    blocks = []
+    warnings = []
+    if missing_files:
+        blocks.append("Fichiers essentiels manquants : " + ", ".join(missing_files) + ".")
+    if normalized_type == "correction":
+        extraction_missing = []
+        conn = _read_only_db(project_dir)
+        try:
+            db_extractions = set()
+            if conn is not None:
+                try:
+                    db_extractions = {
+                        row["id"]
+                        for row in conn.execute(
+                            "SELECT id FROM copies WHERE extraction_texte IS NOT NULL AND trim(extraction_texte) != ''"
+                        )
+                    }
+                except sqlite3.Error:
+                    db_extractions = set()
+        finally:
+            if conn is not None:
+                conn.close()
+        for copy_id in range_ids:
+            if copy_id not in db_extractions and not _copy_has_extraction(project_dir, copy_id):
+                extraction_missing.append(copy_id)
+        if extraction_missing:
+            missing_data.append("extractions nécessaires pour la correction")
+            blocks.append(
+                "Extractions OCR manquantes pour les copies : "
+                + ", ".join(str(copy_id) for copy_id in extraction_missing)
+                + "."
+            )
+
+    provider = get_provider(config.inference_provider)
+    api_key_configured = (
+        provider.api_key_env is None
+        or bool(os.getenv(provider.api_key_env))
+    )
+    if not api_key_configured:
+        blocks.append(
+            f"Clé API absente pour le fournisseur {provider.name} "
+            f"(variable {provider.api_key_env})."
+        )
+
+    already_corrected = 0
+    partially_corrected = 0
+    not_corrected = 0
+    overwrite_ids = []
+    skipped_ids = []
+    preserved_ids = []
+    llm_calls = 0
+    input_tokens = None
+    output_tokens = None
+
+    conn = _read_only_db(project_dir)
+    try:
+        if conn is not None:
+            try:
+                bareme_count = conn.execute("SELECT COUNT(*) FROM bareme").fetchone()[0]
+            except sqlite3.Error:
+                bareme_count = 0
+            if normalized_type == "correction" and bareme_count > 0:
+                for copy_id in range_ids:
+                    count = conn.execute(
+                        "SELECT COUNT(*) FROM corrections WHERE copie_id = ?", [copy_id]
+                    ).fetchone()[0]
+                    if count <= 0:
+                        not_corrected += 1
+                    elif count >= bareme_count:
+                        already_corrected += 1
+                        if force:
+                            overwrite_ids.append(copy_id)
+                        else:
+                            skipped_ids.append(copy_id)
+                    else:
+                        partially_corrected += 1
+                        if force:
+                            overwrite_ids.append(copy_id)
+            elif normalized_type == "correction":
+                not_corrected = len(range_ids)
+        elif normalized_type == "correction":
+            not_corrected = len(range_ids)
+    finally:
+        if conn is not None:
+            conn.close()
+
+    if normalized_type == "ocr":
+        for copy_id in range_ids:
+            copy_dir = os.path.join(project_dir, "copies_anonymes_validees", f"Copie_{copy_id}")
+            extraction_exists = _copy_has_extraction(project_dir, copy_id)
+            db_verified = False
+            conn = _read_only_db(project_dir)
+            try:
+                if conn is not None:
+                    try:
+                        row = conn.execute(
+                            "SELECT extraction_verified FROM copies WHERE id = ?", [copy_id]
+                        ).fetchone()
+                        db_verified = bool(row and row["extraction_verified"])
+                    except sqlite3.Error:
+                        db_verified = False
+            finally:
+                if conn is not None:
+                    conn.close()
+            if extraction_exists or db_verified:
+                if force:
+                    overwrite_ids.append(copy_id)
+                else:
+                    skipped_ids.append(copy_id)
+                    if db_verified:
+                        preserved_ids.append(copy_id)
+        llm_calls = len(range_ids) - (0 if force else len(skipped_ids))
+        input_tokens = llm_calls * 1800
+        output_tokens = llm_calls * 2200
+    else:
+        llm_calls = len(range_ids) - (0 if force else len(skipped_ids))
+        text_size = 0
+        for copy_id in range_ids:
+            if copy_id not in skipped_ids:
+                copy_dir = os.path.join(project_dir, "copies_anonymes_validees", f"Copie_{copy_id}")
+                extraction_path = os.path.join(copy_dir, "extraction.md")
+                if os.path.isfile(extraction_path):
+                    try:
+                        text_size += os.path.getsize(extraction_path)
+                    except OSError:
+                        pass
+        input_tokens = llm_calls * max(2000, min(12000, text_size // max(1, llm_calls)))
+        output_tokens = llm_calls * 1500
+
+    if overwrite_ids:
+        warnings.append(
+            "Mode Force : des données existantes seront écrasées pour "
+            f"{len(overwrite_ids)} copie(s)."
+        )
+    if skipped_ids:
+        warnings.append(
+            f"{len(skipped_ids)} copie(s) seraient ignorées sans Force."
+        )
+    if preserved_ids:
+        warnings.append(
+            "OCR : les extractions vérifiées manuellement des copies "
+            f"{', '.join(str(copy_id) for copy_id in preserved_ids)} seront potentiellement préservées sans Force."
+        )
+
+    key = database.project_key(project_dir)
+    job = _BATCH_JOBS_BY_PROJECT.get(key)
+    if job is None and getattr(current_job, "project_key", None) == key:
+        job = current_job
+    active_kinds = _ACTIVE_PROJECT_JOB_KINDS.get(key, set())
+    if (job is not None and job.running) or active_kinds:
+        blocks.append("Un autre batch est déjà actif pour ce projet.")
+
+    disk_available = 0
+    try:
+        disk_available = shutil.disk_usage(project_dir).free
+    except OSError:
+        disk_available = 0
+
+    data = {
+        "ready": not blocks,
+        "blocks": blocks,
+        "warnings": warnings,
+        "summary": {
+            "copies_found": len(existing),
+            "copies_in_range": len(range_ids),
+            "range_start": start_id,
+            "range_end": end_id,
+            "already_corrected": already_corrected,
+            "partially_corrected": partially_corrected,
+            "not_corrected": not_corrected,
+            "would_be_overwritten": len(overwrite_ids),
+            "would_be_skipped": len(skipped_ids),
+            "overwrite_copy_ids": overwrite_ids,
+            "skipped_copy_ids": skipped_ids,
+            "llm_calls_estimated": llm_calls,
+            "input_tokens_estimated": input_tokens,
+            "output_tokens_estimated": output_tokens,
+            "cost_estimated": None,
+            "project_disk_usage_bytes": _project_disk_usage(project_dir),
+            "disk_available_bytes": disk_available,
+            "last_backup_at": _latest_backup(project_dir),
+        },
+        "provider": {
+            "name": provider.name,
+            "model": provider.model,
+            "api_key_configured": api_key_configured,
+        },
+        "missing_files": missing_files,
+        "missing_data": missing_data,
+        "checked_at": datetime.now(timezone.utc).isoformat(),
+    }
+    return data, 200
+
+
+@app.route("/api/batch/preflight", methods=["POST"])
+def batch_preflight():
+    """Return a read-only preflight for an OCR or correction batch."""
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({
+            "ready": False,
+            "blocks": ["Payload JSON invalide."],
+            "warnings": [],
+            "summary": {},
+            "provider": {},
+            "missing_files": [],
+            "missing_data": [],
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+        }), 400
+    try:
+        result, status = _batch_preflight(
+            data.get("type"),
+            data.get("start"),
+            data.get("end"),
+            data.get("force", False),
+        )
+    except (TypeError, ValueError) as error:
+        return jsonify({
+            "ready": False,
+            "blocks": [str(error)],
+            "warnings": [],
+            "summary": {},
+            "provider": {},
+            "missing_files": [],
+            "missing_data": [],
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+        }), 400
+    except Exception as error:
+        logging.getLogger("korektor").exception("Technical preflight failure")
+        return jsonify({
+            "ready": False,
+            "blocks": ["Erreur technique lors du pré-vol."],
+            "warnings": [],
+            "summary": {},
+            "provider": {},
+            "missing_files": [],
+            "missing_data": [],
+            "technical_details": f"{type(error).__name__}: {error}",
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+        }), 500
+    return jsonify(result), status
+
+
 @app.route("/api/batch/start", methods=["POST"])
 def batch_start():
     """Validate and start a requested extraction or correction batch."""
@@ -1537,10 +1904,78 @@ def batch_start():
     job_type = data.get("type")  # 'extraction' or 'correction'
     req_start = data.get("start")
     req_end = data.get("end")
+    force = data.get("force", False)
     if job_type not in ("extraction", "correction", "ocr"):
         return jsonify({"success": False, "error": "Type de job invalide"}), 400
     if job_type == "ocr":
         job_type = "extraction"
+    if not isinstance(force, bool):
+        return jsonify({"success": False, "error": "Le mode Force doit être vrai ou faux."}), 400
+
+    try:
+        preflight, preflight_status = _batch_preflight(
+            "ocr" if job_type == "extraction" else "correction",
+            req_start,
+            req_end,
+            force,
+        )
+    except (TypeError, ValueError) as error:
+        return jsonify({"success": False, "error": str(error)}), 400
+    if preflight_status != 200 or not preflight["ready"]:
+        return jsonify({
+            "success": False,
+            "error": "Pré-vol bloquant.",
+            "blocks": preflight["blocks"],
+        }), 409
+
+    if force and preflight["summary"].get("would_be_overwritten", 0) > 0:
+        if data.get("preflight_confirmed") is not True:
+            return jsonify({
+                "success": False,
+                "error": "Confirmation du pré-vol obligatoire avant écrasement.",
+                "blocks": ["Le pré-vol doit être confirmé avant tout écrasement."],
+            }), 409
+        project_dir = os.path.abspath(os.path.realpath(config.project_dir))
+        try:
+            backup_path = database.backup_project_db(
+                project_dir,
+                label=f"before-force-{job_type}",
+            )
+            snapshot_dir = os.path.splitext(backup_path)[0] + "-files"
+            os.makedirs(snapshot_dir, exist_ok=True)
+            for filename in ("sujet.md", "corrige.md", "bareme.csv"):
+                source = os.path.join(project_dir, filename)
+                if os.path.isfile(source):
+                    shutil.copy2(source, os.path.join(snapshot_dir, filename))
+            copy_root = os.path.join(project_dir, "copies_anonymes_validees")
+            snapshot_copies = os.path.join(snapshot_dir, "copies_anonymes_validees")
+            if os.path.isdir(copy_root):
+                os.makedirs(snapshot_copies, exist_ok=True)
+                for copy_name in os.listdir(copy_root):
+                    copy_dir = os.path.join(copy_root, copy_name)
+                    if not os.path.isdir(copy_dir):
+                        continue
+                    snapshot_copy_dir = os.path.join(snapshot_copies, copy_name)
+                    os.makedirs(snapshot_copy_dir, exist_ok=True)
+                    for filename in os.listdir(copy_dir):
+                        if filename == "extraction.md" or (
+                            filename.startswith("page") and filename.endswith(".md")
+                        ):
+                            shutil.copy2(
+                                os.path.join(copy_dir, filename),
+                                os.path.join(snapshot_copy_dir, filename),
+                            )
+        except Exception as error:
+            logging.getLogger("korektor").warning(
+                "Sauvegarde obligatoire avant Force échouée: %s",
+                type(error).__name__,
+            )
+            return jsonify({
+                "success": False,
+                "error": "Sauvegarde obligatoire échouée; le traitement n'a pas démarré.",
+                "blocks": ["Sauvegarde avant Force obligatoire."],
+                "backup_error": type(error).__name__,
+            }), 500
 
     # Determine a range from the copies that actually exist.  This keeps the
     # endpoint independent from assumptions about contiguous copy numbering.
@@ -1577,7 +2012,10 @@ def batch_start():
         job_type, start_id, end_id, project_dir, force=data.get("force", False)
     ):
         globals()["current_job"] = job
-        return jsonify({"success": True})
+        result = {"success": True}
+        if force and preflight["summary"].get("would_be_overwritten", 0) > 0:
+            result["backup_path"] = backup_path
+        return jsonify(result)
     else:
         return jsonify({"success": False, "error": "Un job est déjà en cours"}), 409
 

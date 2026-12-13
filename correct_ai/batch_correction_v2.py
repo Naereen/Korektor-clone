@@ -32,20 +32,12 @@ import pymupdf
 import requests
 from PIL import Image
 
-from correct_ai.image_processing import (
-    crop_and_annotate_question_locations,
-    crop_for_bbox_refinement,
-    is_valid_question_box,
-    qwen_crop_bbox_to_page,
-)
-from correct_ai.llm_providers import (
-    LLMErrorCategory,
-    LLMProviderError,
-    ProviderConfig,
-    ask_llm_with_image,
-    classify_llm_error,
-    log_llm_provider_error,
-)
+from correct_ai.image_processing import (crop_and_annotate_question_locations,
+                                         crop_for_bbox_refinement, is_valid_question_box,
+                                         qwen_crop_bbox_to_page)
+from correct_ai.llm_providers import (LLMErrorCategory, LLMProviderError, ProviderConfig,
+                                      ask_llm_with_image, classify_llm_error,
+                                      log_llm_provider_error)
 
 # Ajouter le répertoire parent au path pour importer les autres modules
 PROJECT_ROOT = Path(__file__).parent.parent
@@ -62,27 +54,12 @@ logging.basicConfig(
 )
 logger = logging.getLogger("korektor")
 
-from correct_ai.database import (
-    get_all_extractions,
-    get_bareme,
-    get_corrige,
-    get_db,
-    get_previous_corrections,
-    get_random_previous_corrections,
-    get_sujet,
-    has_corrections,
-    init_db,
-    load_all_extractions,
-    load_bareme,
-    load_corrige,
-    load_sujet,
-    save_correction,
-)
-from correct_ai.prompt_builder import (
-    build_bbox_refinement_prompt,
-    build_incremental_prompt,
-    estimate_prompt_tokens,
-)
+from correct_ai.database import (get_all_extractions, get_bareme, get_corrige, get_db,
+                                 get_previous_corrections, get_random_previous_corrections,
+                                 get_sujet, has_corrections, init_db, load_all_extractions,
+                                 load_bareme, load_corrige, load_sujet, save_correction)
+from correct_ai.prompt_builder import (build_bbox_refinement_prompt, build_incremental_prompt,
+                                       estimate_prompt_tokens)
 
 CORRECTION_SYSTEM_PROMPT = (
     "Tu es un correcteur expert en informatique et en mathématiques, en CPGE filière "
@@ -650,11 +627,8 @@ def correct_copy_incremental(
             if test_mode:
                 response = '{"Q0": {"note": 1.0, "commentaire": "Test - Mode mock", "raisonnement": "Raisonnement test pour validation du format", "reponse_etudiant": "Test"}}'
             else:
-                from correct_ai.llm_providers import (
-                    ask_llm_with_pdf,
-                    ask_llm_with_progress,
-                    get_provider,
-                )
+                from correct_ai.llm_providers import (ask_llm_with_pdf, ask_llm_with_progress,
+                                                      get_provider)
 
                 if isinstance(provider, str):
                     provider_name = provider
