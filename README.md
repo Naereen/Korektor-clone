@@ -21,6 +21,8 @@
   </tr>
 </table>
 
+[![CI](https://github.com/Naereen/Korektor-clone/actions/workflows/ci.yml/badge.svg)](https://github.com/Naereen/Korektor-clone/actions/workflows/ci.yml)
+
 ## Installation
 
 1.  **Prérequis** : Python 3.12+, [uv](https://docs.astral.sh/uv/)

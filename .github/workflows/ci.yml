@@ -1,0 +1,71 @@
+name: CI - Tests, Couverture & Qualité
+
+on:
+  push:
+    branches: [ main, master ]
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - '**.jpeg'
+      - '**.jpg'
+      - '**.png'
+      - '**.svg'
+      - '.gitignore'
+  pull_request:
+    branches: [ main, master ]
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - '**.jpeg'
+      - '**.jpg'
+      - '**.png'
+      - '**.svg'
+      - '.gitignore'
+  workflow_dispatch:
+
+# Principe de moindre privilège pour le jeton GitHub Actions
+permissions:
+  contents: read
+
+# Sobriété : annule automatiquement les exécutions précédentes si plusieurs commits sont poussés rapidement
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    name: Python 3.12 — Format, Compilation & Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    env:
+      # Clés factices pour éviter tout blocage à l'importation des modules LLM sans appels réseau réels
+      ILAAS_API_KEY: "ci-dummy-ilaas-key"
+      GEMINI_API_KEY: "ci-dummy-gemini-key"
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Récupération du dépôt
+        uses: actions/checkout@v4
+
+      - name: Installation de uv et configuration du cache
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: |
+            pyproject.toml
+            uv.lock
+
+      - name: Installation des dépendances (avec groupe dev)
+        run: uv sync --dev --frozen || uv sync --dev
+
+      - name: Vérification du formatage (isort & black)
+        run: make format-check
+
+      - name: Vérification de la syntaxe Python (compileall)
+        run: make compile
+
+      - name: Exécution des tests et rapport de couverture
+        run: make coverage
