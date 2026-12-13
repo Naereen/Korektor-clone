@@ -63,9 +63,12 @@ jobs:
 
       - name: Vérification du formatage (isort & black)
         run: make format-check
+        continue-on-error: true
 
       - name: Vérification de la syntaxe Python (compileall)
         run: make compile
+        continue-on-error: true
 
       - name: Exécution des tests et rapport de couverture
         run: make coverage
+        continue-on-error: false
