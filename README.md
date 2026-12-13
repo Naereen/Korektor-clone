@@ -42,10 +42,61 @@
 
 ## Exemple rapide de deux rapports de synthèse
 
-TODO: et quelques captures d'écran ?
-
 - Pour commencer, vous pouvez lire [ce rapport de synthèse d'une correction assistée par cet outil, celui à destination du professeur](exemple/exports_pdf/Resume_correcteur.pdf).
 - Vous pouvez aussi lire [un des rapports de synthèse individuel, celui à destination d'un étudiant](exemple/exports_pdf/Rapport_court_copie_02.pdf).
+
+## Des captures d'écran
+
+### Import d'un projet et configuration
+![](demo-screenshots/demo-1-importe-et-configure.png)
+
+### Vérification ou édition de la liste des étudiants
+![](demo-screenshots/demo-2-liste-etudiants.png)
+
+### Vérification du barème
+Question QCM :
+![](demo-screenshots/demo-3-verif-bareme-qcm.png)
+
+Question ouverte :
+![](demo-screenshots/demo-3-verif-bareme-ouverte.png)
+
+### Découpage des copies par étudiant, et anonymisation
+![](demo-screenshots/demo-4-decoupage-et-anonymisation.png)
+
+### Extraction du texte des copies (OCR), par appels LLM AI
+![](demo-screenshots/demo-5-ocr-extraction.png)
+
+### Vérification de l'extraction OCR
+![](demo-screenshots/demo-6-verification-ocr.png)
+
+### Correction automatique des copies, par appels LLM AI
+![](demo-screenshots/demo-7-correction-automatique.png)
+
+### Vérification de la correction automatique
+![](demo-screenshots/demo-8-verification-correction.png)
+
+### État de la correction et bilans statistiques (avec des graphiques)
+![](demo-screenshots/demo-9-etat-correction-1.png)
+![](demo-screenshots/demo-9-etat-correction-2.png)
+![](demo-screenshots/demo-9-etat-correction-3.png)
+![](demo-screenshots/demo-9-etat-correction-4.png)
+
+### Résumé et synthèse de la correction, par appels LLM AI
+![](demo-screenshots/demo-10-resume-correcteur-synthese-1.png)
+![](demo-screenshots/demo-10-resume-correcteur-synthese-2.png)
+
+### Documentation complète et détaillée (en entier ici)
+![](demo-screenshots/demo-11-documentation-1.png)
+![](demo-screenshots/demo-11-documentation-2.png)
+![](demo-screenshots/demo-11-documentation-3.png)
+![](demo-screenshots/demo-11-documentation-4.png)
+![](demo-screenshots/demo-11-documentation-5.png)
+![](demo-screenshots/demo-11-documentation-6.png)
+![](demo-screenshots/demo-11-documentation-7.png)
+![](demo-screenshots/demo-11-documentation-8.png)
+
+### Paramètres globaux (choix entre ILAAS et Google Gemini)
+![](demo-screenshots/demo-12-parametres.png)
 
 -----
 
