@@ -25,7 +25,10 @@ TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "corrector_repor
 def _number(value):
     if value is None:
         return "—"
-    return f"{value:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+    if value == "":
+        value = 0
+    value = round(float(value), 2)
+    return f"{value}".rstrip("0").rstrip(".").replace(".", ",")
 
 
 def _summary_text(item, missing):
