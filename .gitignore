@@ -29,6 +29,7 @@ env/
 
 ## Configuration for CorrectAI (Korektor)o
 .correctai_config.json
+*.lock
 
 ## Examples of evaluations
 example-*
