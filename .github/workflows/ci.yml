@@ -69,6 +69,10 @@ jobs:
         run: make compile
         continue-on-error: true
 
-      - name: Exécution des tests et rapport de couverture
+      - name: Calcul du rapport de couverture
         run: make coverage
+        continue-on-error: true
+
+      - name: Exécution des tests complets (pytest)
+        run: make test
         continue-on-error: false
