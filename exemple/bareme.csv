@@ -1,0 +1,78 @@
+question,qcm (oui/non),réponse attendue,points,note,commentaires
+Q0,Oui,A,1,,
+Q1,Oui,"B, D, F",2,,
+Q2,Oui,C,1,,
+Q3,Oui,"A, D",1.5,,
+Q4,Oui,B,1,,
+Q5,Oui,"B, E",2,,
+Q6,Oui,B,1,,
+Q7,Oui,C,1,,
+Q8,Oui,C,1,,
+Q9,Oui,A,1,,
+Q10,Oui,"A, D, E",2,,
+Q11,Oui,B,1,,
+Q12,Oui,"B, E",1.5,,
+Q13,Oui,"A, B, D",2,,
+Q14,Oui,B,1,,
+Q15,Oui,C,1,,
+Q16,Oui,A,1,,
+Q17,Oui,C,1,,
+Q18,Oui,"A, C, D, E",2,,
+Q19,Oui,"B, D",2,,
+Q20,Oui,"B, C, D",2,,
+Q21,Oui,"B, C, D",2,,
+Q22a,Non,"Implémentation du destructeur récursif :
+~BinTree() {
+    if (left != nullptr) {
+        delete left;
+    }
+    if (right != nullptr) {
+        delete right;
+    }
+}",2,,
+Q22b,Non,"L'arbre résultant de l'insertion de 8 dans l'arbre 2 avec la méthode 'tout à gauche' est :
+
+       10
+      /
+     3
+    /
+   1
+  /
+ 8
+ (et le nœud 5 reste fils droit de 3)",2,,
+Q23,Non,"Implémentation de insert (ABR) :
+void BinTree::insert(int val) {
+    if (val < value) {
+        if (left == nullptr) left = new BinTree(val);
+        else left->insert(val);
+    } else {
+        if (right == nullptr) right = new BinTree(val);
+        else right->insert(val);
+    }
+}
+
+Arbre après insertion de 5 :
+       10
+      /
+     3
+    / \
+   1   5
+      / \
+     4   5",3,,
+Q24,Non,"Implémentation de contient (recherche dichotomique) :
+bool BinTree::contient(int val) {
+    if (val == value) return true;
+    if (val < value) {
+        if (left == nullptr) return false;
+        return left->contient(val);
+    } else {
+        if (right == nullptr) return false;
+        return right->contient(val);
+    }
+}",2,,
+Q25,Non,"Implémentation de affiche (parcours infixe) :
+void BinTree::affiche() {
+    if (left != nullptr) left->affiche();
+    std::cout << value << "" "";
+    if (right != nullptr) right->affiche();
+}",2,,
