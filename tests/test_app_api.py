@@ -670,7 +670,7 @@ def test_student_pdf_is_generated_inline_then_reused(project_client, monkeypatch
     db.close()
     calls = []
 
-    def fake_generate(copy_id, db_path, output_path, provider=None, report_mode="long"):
+    def fake_generate(copy_id, db_path, output_path, provider=None, report_mode="long", alpha=1.0, beta=0.0, gamma=1.0):
         calls.append((copy_id, db_path, output_path))
         make_pdf(output_path)
         return str(output_path)
@@ -697,7 +697,7 @@ def test_generate_all_student_pdfs_reports_partial_failure(project_client, monke
     db.commit()
     db.close()
 
-    def fake_generate(copy_id, db_path, output_path, provider=None, report_mode="long"):
+    def fake_generate(copy_id, db_path, output_path, provider=None, report_mode="long", alpha=1.0, beta=0.0, gamma=1.0):
         if copy_id == 2:
             raise RuntimeError("Typst indisponible pour cette copie")
         make_pdf(output_path)
@@ -803,7 +803,7 @@ def test_generate_all_student_pdfs_success(project_client, monkeypatch):
     db.commit()
     db.close()
 
-    def fake_generate(copy_id, db_path, output_path, provider=None, report_mode="long"):
+    def fake_generate(copy_id, db_path, output_path, provider=None, report_mode="long", alpha=1.0, beta=0.0, gamma=1.0):
         make_pdf(output_path)
         return str(output_path)
 

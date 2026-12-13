@@ -76,21 +76,25 @@
 {% endblock %}
 
 {% block content %}
-<div class="row mb-3">
+<div class="row mb-3 mt-2">
     <div class="col-12">
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
             <h3><i class="bi bi-bar-chart-fill"></i> Bilan - État de la correction</h3>
             <div class="text-end">
                 <button type="button" id="generate-all-pdfs-button" class="btn btn-outline-danger"
                     onclick="generateAllStudentPdfs()">
-                    <i class="bi bi-file-earmark-pdf"></i> Générer tous les PDF Élèves (long)
+                    <i class="bi bi-file-earmark-pdf"></i> Générer tous les rapports PDF (long)
                 </button>
+                <!-- <button type="button" id="open-reports-folder-button" class="btn btn-outline-dark"
+                    onclick="openReportsFolder()">
+                    <i class="bi bi-folder2-open"></i> Ouvrir le dossier
+                </button> -->
                 <button type="button" id="export-all-charts-button" class="btn btn-primary"
                     onclick="exportAllCharts()">
-                    <i class="bi bi-folder-symlink"></i> Exporter tous les graphiques en PNG
+                    <i class="bi bi-folder-symlink"></i> Exporter tous les graphiques (PNG)
                 </button>
                 <a class="btn btn-success" id="export-bilan-csv" href="/api/bilan/export-csv" download="notes-etudiants.csv">
-                    <i class="bi bi-filetype-csv"></i> Télécharger les notes CSV
+                    <i class="bi bi-filetype-csv"></i> Télécharger le tableur de notes (CSV)
                 </a>
                 <a class="btn btn-dark" href="/resume_correcteur">
                     Résumé correcteur <i class="bi bi-arrow-right"></i>
@@ -102,6 +106,87 @@
         <hr>
     </div>
 </div>
+
+<!-- Cartes statistiques -->
+<div class="row mb-4" id="stats-cards">
+    <div class="col-md-3">
+        <div class="card shadow-sm text-center">
+            <div class="card-body">
+                <h1 class="display-4 text-primary" id="stat-copies">-</h1>
+                <p class="text-muted small">Copies</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card shadow-sm text-center">
+            <div class="card-body">
+                <h1 class="display-4 text-success" id="stat-full">-</h1>
+                <p class="text-muted small">Entièrement corrigées</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card shadow-sm text-center">
+            <div class="card-body">
+                <h1 class="display-4 text-warning" id="stat-partial">-</h1>
+                <p class="text-muted small">Partiellement corrigées</p>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3">
+        <div class="card shadow-sm text-center">
+            <div class="card-body">
+                <h1 class="display-4 text-info" id="stat-max">-</h1>
+                <p class="text-muted small">Points max (barème)</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mb-4" id="class-statistics">
+    <div class="col-6 col-md">
+        <div class="card shadow-sm text-center">
+            <div class="card-body py-2">
+                <div class="class-stat-value" id="stat-average">-</div>
+                <div class="text-muted small">Moyenne / 20</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md">
+        <div class="card shadow-sm text-center">
+            <div class="card-body py-2">
+                <div class="class-stat-value" id="stat-median">-</div>
+                <div class="text-muted small">Médiane / 20</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md">
+        <div class="card shadow-sm text-center">
+            <div class="card-body py-2">
+                <div class="class-stat-value" id="stat-standard-deviation">-</div>
+                <div class="text-muted small">Écart-type</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md">
+        <div class="card shadow-sm text-center">
+            <div class="card-body py-2">
+                <div class="class-stat-value" id="stat-minimum">-</div>
+                <div class="text-muted small">Minimum / 20</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-6 col-md">
+        <div class="card shadow-sm text-center">
+            <div class="card-body py-2">
+                <div class="class-stat-value" id="stat-maximum">-</div>
+                <div class="text-muted small">Maximum / 20</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<br>
 
 <div class="row mb-4">
     <div class="col-12">
@@ -222,85 +307,6 @@
     </div>
 </div>
 
-<!-- Cartes statistiques -->
-<div class="row mb-4" id="stats-cards">
-    <div class="col-md-3">
-        <div class="card shadow-sm text-center">
-            <div class="card-body">
-                <h1 class="display-4 text-primary" id="stat-copies">-</h1>
-                <p class="text-muted small">Copies</p>
-            </div>
-        </div>
-    </div>
-    <div class="col-md-3">
-        <div class="card shadow-sm text-center">
-            <div class="card-body">
-                <h1 class="display-4 text-success" id="stat-full">-</h1>
-                <p class="text-muted small">Entièrement corrigées</p>
-            </div>
-        </div>
-    </div>
-    <div class="col-md-3">
-        <div class="card shadow-sm text-center">
-            <div class="card-body">
-                <h1 class="display-4 text-warning" id="stat-partial">-</h1>
-                <p class="text-muted small">Partiellement corrigées</p>
-            </div>
-        </div>
-    </div>
-    <div class="col-md-3">
-        <div class="card shadow-sm text-center">
-            <div class="card-body">
-                <h1 class="display-4 text-info" id="stat-max">-</h1>
-                <p class="text-muted small">Points max (barème)</p>
-            </div>
-        </div>
-    </div>
-</div>
-
-<div class="row mb-4" id="class-statistics">
-    <div class="col-6 col-md">
-        <div class="card shadow-sm text-center">
-            <div class="card-body py-2">
-                <div class="class-stat-value" id="stat-average">-</div>
-                <div class="text-muted small">Moyenne / 20</div>
-            </div>
-        </div>
-    </div>
-    <div class="col-6 col-md">
-        <div class="card shadow-sm text-center">
-            <div class="card-body py-2">
-                <div class="class-stat-value" id="stat-median">-</div>
-                <div class="text-muted small">Médiane / 20</div>
-            </div>
-        </div>
-    </div>
-    <div class="col-6 col-md">
-        <div class="card shadow-sm text-center">
-            <div class="card-body py-2">
-                <div class="class-stat-value" id="stat-standard-deviation">-</div>
-                <div class="text-muted small">Écart-type</div>
-            </div>
-        </div>
-    </div>
-    <div class="col-6 col-md">
-        <div class="card shadow-sm text-center">
-            <div class="card-body py-2">
-                <div class="class-stat-value" id="stat-minimum">-</div>
-                <div class="text-muted small">Minimum / 20</div>
-            </div>
-        </div>
-    </div>
-    <div class="col-6 col-md">
-        <div class="card shadow-sm text-center">
-            <div class="card-body py-2">
-                <div class="class-stat-value" id="stat-maximum">-</div>
-                <div class="text-muted small">Maximum / 20</div>
-            </div>
-        </div>
-    </div>
-</div>
-
 <br>
 
 <div class="row mb-4">
@@ -383,6 +389,96 @@
 
 <br>
 
+<div class="row mb-4">
+    <div class="col-12">
+        <div class="card shadow-sm">
+            <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+                <h5 class="mb-0"><i class="bi bi-file-earmark-pdf"></i> Contrôle des rapports individuels</h5>
+                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#report-compare-modal">
+                    <i class="bi bi-columns"></i> Comparer deux rapports
+                </button>
+            </div>
+            <div class="card-body">
+                <div class="row g-3 align-items-end">
+                    <div class="col-md-3">
+                        <label class="form-label mb-1">Formats</label>
+                        <div class="d-flex gap-3">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="report-format-long" checked>
+                                <label class="form-check-label" for="report-format-long">Long</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="report-format-short" checked>
+                                <label class="form-check-label" for="report-format-short">Court</label>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="form-check mt-4">
+                            <input class="form-check-input" type="checkbox" id="include-incomplete-reports">
+                            <label class="form-check-label" for="include-incomplete-reports">Inclure les copies incomplètes</label>
+                        </div>
+                    </div>
+                    <div class="col-md-6 d-flex flex-wrap gap-2 justify-content-md-end">
+                        <button type="button" class="btn btn-outline-danger" id="download-reports-zip" onclick="downloadReportsZip()">
+                            <i class="bi bi-file-earmark-zip"></i> Télécharger le ZIP
+                        </button>
+                    </div>
+                </div>
+                <div id="report-generation-stats" class="small text-muted mt-3" role="status" aria-live="polite">
+                    Aucun lot de rapports exécuté.
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="report-preview-modal" tabindex="-1" aria-labelledby="report-preview-title" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="report-preview-title">Prévisualisation du rapport</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+            </div>
+            <div class="modal-body p-0">
+                <iframe id="report-preview-frame" title="Prévisualisation du rapport PDF" style="width:100%; height:75vh; border:0;"></iframe>
+                <div id="report-preview-error" class="alert alert-warning m-3 d-none"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="report-compare-modal" tabindex="-1" aria-labelledby="report-compare-title" aria-hidden="true">
+    <div class="modal-dialog modal-fullscreen">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="report-compare-title">Comparer les rapports court et long</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-md-3">
+                        <label for="compare-copy-select" class="form-label">Copie</label>
+                        <select id="compare-copy-select" class="form-select"></select>
+                    </div>
+                </div>
+                <div class="row g-2 mt-1" id="report-compare-grid">
+                    <div class="col-lg-6">
+                        <div class="fw-semibold small mb-1">Rapport court</div>
+                        <iframe id="report-compare-short" title="Rapport court" style="width:100%; height:78vh; border:1px solid #dee2e6;"></iframe>
+                    </div>
+                    <div class="col-lg-6">
+                        <div class="fw-semibold small mb-1">Rapport long</div>
+                        <iframe id="report-compare-long" title="Rapport long" style="width:100%; height:78vh; border:1px solid #dee2e6;"></iframe>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<br>
+
 <div class="row g-4 mb-4">
     <div class="col-lg-6">
         <div class="card shadow-sm h-100">
@@ -456,10 +552,18 @@
             <div class="card-header d-flex align-items-center justify-content-between gap-3">
                 <h5 class="mb-0"><i class="bi bi-bar-chart"></i> Résultats détaillés : par étudiant ou moyenne de la classe</h5>
                 <div class="d-flex align-items-center gap-2">
+                    <button type="button" id="previous-student-chart" class="btn btn-outline-secondary btn-sm"
+                        onclick="navigateStudentChart(-1)" title="Copie précédente" aria-label="Afficher la copie précédente">
+                        <i class="bi bi-chevron-left" aria-hidden="true"></i>
+                    </button>
                     <select id="student-chart-select" class="form-select form-select-sm" style="max-width: 280px;">
                         <option value="">Choisir un étudiant...</option>
                         <option value="class-average" selected>Moyenne de la classe</option>
                     </select>
+                    <button type="button" id="next-student-chart" class="btn btn-outline-secondary btn-sm"
+                        onclick="navigateStudentChart(1)" title="Copie suivante" aria-label="Afficher la copie suivante">
+                        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                    </button>
                     <button type="button" class="btn btn-outline-secondary btn-sm chart-download-button"
                         onclick="downloadChart('student')" title="Télécharger le graphique PNG">
                         <i class="bi bi-download"></i> PNG
@@ -486,6 +590,11 @@
 document.addEventListener('DOMContentLoaded', loadBilan);
 document.addEventListener('DOMContentLoaded', () => makeTableSortable('notes-table-el'));
 document.addEventListener('DOMContentLoaded', setupScoreTransformControls);
+document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('compare-copy-select').addEventListener('change', event => {
+        compareReports(event.target.value);
+    });
+});
 
 // Ignore the warnings on the next line about using a template variable in JavaScript (it will be safely converted to JSON)
 const projectName = {{ current_project_name|tojson }};
@@ -493,6 +602,7 @@ let studentChart = null;
 let scoreScatterChart = null;
 let bilanStats = null;
 const bilanCharts = {};
+let reportStatuses = {};
 const scoreTransform = { alpha: 1, beta: 0, gamma: 1 };
 let scoreTransformTimer = null;
 const scoreTransformStorageKey = 'korektor.bilan.score-transform';
@@ -503,6 +613,11 @@ function persistScoreTransform() {
     } catch (error) {
         console.warn('Impossible de sauvegarder la transformation des notes.', error);
     }
+    fetch('/api/bilan/score-transform', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(scoreTransform)
+    }).catch(error => console.warn('Impossible de sauvegarder la transformation côté projet.', error));
     updateCsvExportLink();
 }
 
@@ -544,7 +659,14 @@ function transformScore(score) {
 }
 
 function setupScoreTransformControls() {
-    loadPersistedScoreTransform();
+    if (!loadPersistedScoreTransform()) {
+        fetch('/api/bilan/score-transform')
+            .then(response => response.ok ? response.json() : null)
+            .then(data => {
+                if (data) setScoreTransform(data.alpha, data.beta, data.gamma, true);
+            })
+            .catch(error => console.warn('Impossible de restaurer la transformation côté projet.', error));
+    }
     updateCsvExportLink();
     const controls = [
         ['alpha-range', 'alpha-value', 'alpha', 2],
@@ -725,6 +847,109 @@ function graphTitle(context, filename) {
     return `${context} | ${projectName}`;
 }
 
+async function loadReportStatuses() {
+    try {
+        const response = await fetch('/api/bilan/reports/status');
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Impossible de lire les rapports');
+        reportStatuses = data.reports || {};
+        renderNotesTable(bilanStats);
+        populateCompareCopySelect();
+    } catch (error) {
+        console.error(error);
+    }
+}
+
+function reportStatusText(copyId, mode) {
+    const status = reportStatuses[String(copyId)]?.[mode]?.status;
+    if (status === 'generated') return '<span class="badge bg-success">Généré</span>';
+    if (status === 'stale') return '<span class="badge bg-warning text-dark">Périmé</span>';
+    if (status === 'generating') return '<span class="badge bg-primary">En cours</span>';
+    if (status === 'error') return '<span class="badge bg-danger">Erreur</span>';
+    return '<span class="badge bg-secondary">Absent</span>';
+}
+
+function previewReport(copyId, mode) {
+    const route = mode === 'short'
+        ? `/api/copies/${copyId}/pdf/short`
+        : `/api/copies/${copyId}/pdf`;
+    document.getElementById('report-preview-error').classList.add('d-none');
+    document.getElementById('report-preview-title').textContent =
+        `Rapport ${mode === 'short' ? 'court' : 'long'} — Copie ${copyId}`;
+    const frame = document.getElementById('report-preview-frame');
+    frame.src = route;
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('report-preview-modal')).show();
+}
+
+function populateCompareCopySelect() {
+    const select = document.getElementById('compare-copy-select');
+    if (!select || !bilanStats) return;
+    const current = select.value;
+    select.innerHTML = '<option value="">Choisir une copie...</option>';
+    (bilanStats.notes || []).forEach(note => {
+        const name = [note.nom, note.prenom].filter(Boolean).join(' ');
+        const option = document.createElement('option');
+        option.value = note.copie_id;
+        option.textContent = name ? `Copie ${note.copie_id} - ${name}` : `Copie ${note.copie_id}`;
+        select.appendChild(option);
+    });
+    if (current) select.value = current;
+}
+
+function compareReports(copyId) {
+    if (!copyId) return;
+    document.getElementById('report-compare-short').src =
+        `/api/copies/${copyId}/pdf/short`;
+    document.getElementById('report-compare-long').src =
+        `/api/copies/${copyId}/pdf`;
+}
+
+async function downloadReportsZip() {
+    const button = document.getElementById('download-reports-zip');
+    button.disabled = true;
+    try {
+        const formats = [];
+        if (document.getElementById('report-format-long').checked) formats.push('long');
+        if (document.getElementById('report-format-short').checked) formats.push('short');
+        if (!formats.length) throw new Error('Sélectionnez au moins un format.');
+        const response = await fetch('/api/bilan/reports/zip', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                formats,
+                include_incomplete: document.getElementById('include-incomplete-reports').checked
+            })
+        });
+        if (!response.ok) {
+            const data = await response.json();
+            throw new Error(data.error || 'Impossible de créer le ZIP.');
+        }
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'Rapports_Bilan.zip';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+        document.getElementById('report-generation-stats').textContent = `Erreur ZIP : ${error.message}`;
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function openReportsFolder() {
+    try {
+        const response = await fetch('/api/bilan/reports/open');
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Impossible d’ouvrir le dossier.');
+        document.getElementById('report-generation-stats').textContent =
+            `Dossier des rapports : ${data.directory}`;
+    } catch (error) {
+        document.getElementById('report-generation-stats').textContent = `Erreur : ${error.message}`;
+    }
+}
+
 async function loadBilan() {
     try {
         const resp = await fetch('/api/bilan/stats');
@@ -749,6 +974,7 @@ async function loadBilan() {
         await loadStudentChartSelector();
         await loadStudentChart();
         renderNotesTable(data);
+        await loadReportStatuses();
         renderScoreScatter(data.notes, data.max_points);
 
         // Copies problématiques
@@ -800,7 +1026,18 @@ function renderNotesTable(data) {
         rows += '<td data-value="' + (isFull ? 1 : 0) + '">' + statusBadge + '</td>';
         const copyId = Number(n.copie_id);
         rows += '<td class="student-pdf-column">' + (Number.isInteger(copyId) && copyId > 0
-            ? `<div class="d-flex gap-1 flex-wrap"><a class="btn btn-sm btn-outline-danger" href="/api/copies/${copyId}/pdf?refresh=1" download="Rapport_long_copie_${String(copyId).padStart(2, '0')}.pdf" title="Télécharger le rapport long de la copie ${copyId}"><i class="bi bi-download" aria-hidden="true"></i> Long</a><a class="btn btn-sm btn-outline-secondary" href="/api/copies/${copyId}/pdf/short?refresh=1" download="Rapport_court_copie_${String(copyId).padStart(2, '0')}.pdf" title="Télécharger le rapport court de la copie ${copyId}"><i class="bi bi-download" aria-hidden="true"></i> Court</a></div>`
+            ? `<div class="d-flex flex-column gap-1">
+                <div class="d-flex gap-1 flex-wrap">
+                  <button type="button" class="btn btn-sm btn-outline-secondary" onclick="previewReport(${copyId}, 'short')">Court</button>
+                  <button type="button" class="btn btn-sm btn-outline-danger" onclick="previewReport(${copyId}, 'long')">Long</button>
+                  <button type="button" class="btn btn-sm btn-outline-primary" onclick="compareReports(${copyId}); bootstrap.Modal.getOrCreateInstance(document.getElementById('report-compare-modal')).show();">Comparer</button>
+                </div>
+                <div class="d-flex gap-1 flex-wrap">
+                  <a class="btn btn-sm btn-outline-secondary" href="/api/copies/${copyId}/pdf/short?refresh=1" download="Rapport_court_copie_${String(copyId).padStart(2, '0')}.pdf">↓ Court</a>
+                  <a class="btn btn-sm btn-outline-danger" href="/api/copies/${copyId}/pdf?refresh=1" download="Rapport_long_copie_${String(copyId).padStart(2, '0')}.pdf">↓ Long</a>
+                </div>
+                <div class="small">Court : ${reportStatusText(copyId, 'court')} · Long : ${reportStatusText(copyId, 'long')}</div>
+               </div>`
             : '-') + '</td>';
         rows += '</tr>';
     });
@@ -808,28 +1045,31 @@ function renderNotesTable(data) {
 }
 
 function renderScoreScatter(notes, maximumPoints) {
-    const transformedScores = (notes || [])
+    const rawScores = (notes || [])
         .map(note => {
             const total = Number(note.total);
-            const raw = maximumPoints > 0 && Number.isFinite(total)
+            return maximumPoints > 0 && Number.isFinite(total)
                 ? total / maximumPoints * 20
                 : NaN;
-            return Number.isFinite(raw) ? transformScore(raw) : null;
         })
         .filter(score => Number.isFinite(score))
         .sort((a, b) => b - a);
 
-    let previousScore = null;
+    let previousRawScore = null;
     let previousRank = null;
-    const pairs = transformedScores.map((score, index) => {
-        const tie = previousScore !== null && Math.abs(score - previousScore) < 1e-9;
+    const rawPairs = rawScores.map((score, index) => {
+        const tie = previousRawScore !== null && Math.abs(score - previousRawScore) < 1e-9;
         const rank = tie ? previousRank : index + 1;
-        previousScore = score;
+        previousRawScore = score;
         previousRank = rank;
         return { x: rank, y: score };
     });
+    const pairs = rawPairs.map(pair => ({
+        x: pair.x,
+        y: transformScore(pair.y),
+    })).filter(pair => Number.isFinite(pair.y));
 
-    if (pairs.length === 0) {
+    if (rawPairs.length === 0) {
         if (scoreScatterChart) scoreScatterChart.destroy();
         scoreScatterChart = null;
         document.getElementById('score-scatter-stats').textContent = 'Aucune note';
@@ -837,6 +1077,7 @@ function renderScoreScatter(notes, maximumPoints) {
     }
 
     const n = pairs.length;
+    const rawMean = rawPairs.reduce((sum, pair) => sum + pair.y, 0) / rawPairs.length;
     const meanX = pairs.reduce((sum, pair) => sum + pair.x, 0) / n;
     const meanY = pairs.reduce((sum, pair) => sum + pair.y, 0) / n;
     const covariance = pairs.reduce(
@@ -867,8 +1108,8 @@ function renderScoreScatter(notes, maximumPoints) {
     const regressionLabel =
         `Régression : y = ${truncateTwo(slope)}x ${intercept >= 0 ? '+' : '-'} ${truncateTwo(Math.abs(intercept))}; ` +
         `R² = ${truncateTwo(coefficientOfDetermination)}; RMSE = ${truncateTwo(rmse)} /20`;
-    const xMinimum = Math.max(1, Math.min(...pairs.map(pair => pair.x)));
-    const xMaximum = Math.max(...pairs.map(pair => pair.x));
+    const xMinimum = Math.max(1, Math.min(...rawPairs.map(pair => pair.x)));
+    const xMaximum = Math.max(...rawPairs.map(pair => pair.x));
 
     const regressionData = [
         { x: xMinimum, y: slope * xMinimum + intercept },
@@ -880,13 +1121,22 @@ function renderScoreScatter(notes, maximumPoints) {
     ];
 
     document.getElementById('score-scatter-stats').textContent =
-        `Moyenne transformée : ${meanY.toFixed(2)} / 20`;
+        `Moyenne brute : ${rawMean.toFixed(2)} / 20 · Moyenne transformée : ${meanY.toFixed(2)} / 20`;
 
     if (scoreScatterChart) scoreScatterChart.destroy();
     scoreScatterChart = new Chart(document.getElementById('score-transform-chart'), {
         type: 'scatter',
         data: {
             datasets: [
+                {
+                    type: 'scatter',
+                    label: 'Notes brutes / 20',
+                    data: rawPairs,
+                    backgroundColor: 'rgba(108, 117, 125, 0.55)',
+                    borderColor: '#6c757d',
+                    pointRadius: 5,
+                    pointHoverRadius: 7,
+                },
                 {
                     type: 'scatter',
                     label: 'Notes transformées du i-ème meilleur étudiant',
@@ -924,7 +1174,7 @@ function renderScoreScatter(notes, maximumPoints) {
             responsive: true,
             scales: {
                 x: { min: 1, max: xMaximum, title: { display: true, text: 'Rang (1er étudiant au meilleur)' } },
-                y: { min: 0, max: 20, title: { display: true, text: 'Note transformée / 20' } },
+                y: { min: 0, max: 20, title: { display: true, text: 'Note / 20' } },
             },
             plugins: {
                 legend: { display: true },
@@ -1187,19 +1437,38 @@ async function exportAllCharts() {
 async function generateAllStudentPdfs() {
     const button = document.getElementById('generate-all-pdfs-button');
     const status = document.getElementById('generate-all-pdfs-status');
+    const stats = document.getElementById('report-generation-stats');
     button.disabled = true;
     status.className = 'small text-muted mt-1';
     status.textContent = 'Génération des livrets en cours…';
     try {
-        const response = await fetch('/api/copies/generate-all-pdfs', {method: 'POST'});
+        const formats = [];
+        if (document.getElementById('report-format-long').checked) formats.push('long');
+        if (document.getElementById('report-format-short').checked) formats.push('short');
+        if (!formats.length) throw new Error('Sélectionnez au moins un format de rapport.');
+        const response = await fetch('/api/bilan/reports/batch', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                formats,
+                include_incomplete: document.getElementById('include-incomplete-reports').checked
+            })
+        });
         const result = await response.json();
-        const summary = `${result.generated ?? 0} PDF générés sur ${result.total ?? 0}.`;
-        if (!response.ok || !result.success) {
+        if (!response.ok) {
             const details = (result.errors || []).map(item => `Copie ${item.copie_id} : ${item.error}`).join('; ');
-            throw new Error(`${summary} ${details || result.error || 'Échec de la génération.'}`);
+            throw new Error(`${result.error || 'Échec de la génération.'} ${details}`);
         }
         status.className = 'small text-success mt-1';
-        status.textContent = `${summary} Disponibles dans exports_pdf/.`;
+        status.textContent = `${result.generated} rapport(s) généré(s) sur ${result.requested}.`;
+        stats.innerHTML =
+            `<strong>Dernier lot :</strong> ${result.requested} demandés · ` +
+            `${result.generated} générés · ${result.ignored} ignorés · ` +
+            `${result.failed} échecs · ${result.duration_seconds} s` +
+            (result.errors?.length
+                ? `<br><span class="text-danger">${result.errors.map(error => `Copie ${error.copie_id} ${error.format}: ${error.error}`).join('<br>')}</span>`
+                : '');
+        await loadReportStatuses();
     } catch (error) {
         status.className = 'small text-danger mt-1';
         status.textContent = `Erreur : ${error.message}`;
@@ -1221,11 +1490,46 @@ async function loadStudentChartSelector() {
             option.innerText = name ? `Copie ${copy.id} - ${name}` : `Copie ${copy.id}`;
             select.appendChild(option);
         });
-        select.addEventListener('change', loadStudentChart);
+        select.addEventListener('change', () => {
+            updateStudentChartNavigation();
+            loadStudentChart();
+        });
+        updateStudentChartNavigation();
     } catch (error) {
         console.error('Erreur chargement étudiants', error);
     }
 }
+
+function navigateStudentChart(direction) {
+    const select = document.getElementById('student-chart-select');
+    const options = Array.from(select.options).filter(option => option.value);
+    const currentIndex = options.findIndex(option => option.value === select.value);
+    if (currentIndex < 0) return;
+
+    const nextIndex = Math.max(0, Math.min(options.length - 1, currentIndex + direction));
+    if (nextIndex === currentIndex) return;
+
+    select.value = options[nextIndex].value;
+    updateStudentChartNavigation();
+    loadStudentChart();
+}
+
+function updateStudentChartNavigation() {
+    const select = document.getElementById('student-chart-select');
+    const options = Array.from(select.options).filter(option => option.value);
+    const currentIndex = options.findIndex(option => option.value === select.value);
+    document.getElementById('previous-student-chart').disabled =
+        currentIndex <= 0;
+    document.getElementById('next-student-chart').disabled =
+        currentIndex < 0 || currentIndex >= options.length - 1;
+}
+
+document.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName)) return;
+    navigateStudentChart(event.key === 'ArrowLeft' ? -1 : 1);
+});
 
 async function loadStudentChart() {
     const copyId = document.getElementById('student-chart-select').value;

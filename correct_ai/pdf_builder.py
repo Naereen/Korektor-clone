@@ -1,6 +1,7 @@
 """Build an individual Typst PDF from a Korektor SQLite project."""
 
 import json
+import math
 import os
 import re
 import shutil
@@ -103,6 +104,21 @@ def _score_out_of_20(value: Any, total: float) -> str:
     if value is None or total <= 0:
         return "Non disponible"
     return f"{float(value) / total * 20:.2f} / 20"
+
+
+def _transform_score(score: Any, alpha: float, beta: float, gamma: float) -> float | None:
+    """Transform a /20 score and clamp it to the 0–20 interval."""
+    if score is None:
+        return None
+    try:
+        raw = float(score)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(raw):
+        return None
+    raw = max(0.0, min(20.0, raw))
+    transformed = alpha * (raw ** gamma) + beta
+    return max(0.0, min(20.0, transformed))
 
 
 def _markdown_to_typst(content: str, *, allow_raw_typst: bool = True) -> str:
@@ -212,18 +228,30 @@ def _export_student_typst_source(
     return export_dir
 
 
-def _performance_chart_path(rubric: list[sqlite3.Row], work_dir: Path) -> str:
+def _performance_chart_path(
+    rubric: list[sqlite3.Row],
+    work_dir: Path,
+    alpha: float,
+    beta: float,
+    gamma: float,
+) -> str:
     """Create a compact rubric-versus-score bar chart for the student report."""
     labels = [str(row["question"]) for row in rubric]
     maximums = [float(row["points"] or 0) for row in rubric]
-    scores = [
-        (
-            float(row["note_prof"] if row["validee_par_prof"] else row["note_llm"])
-            if (row["note_prof"] if row["validee_par_prof"] else row["note_llm"]) is not None
+    scores = []
+    for row in rubric:
+        raw_grade = row["note_prof"] if row["validee_par_prof"] else row["note_llm"]
+        if raw_grade is None:
+            scores.append(0.0)
+            continue
+        maximum = float(row["points"] or 0)
+        raw_score20 = float(raw_grade) / maximum * 20 if maximum > 0 else 0.0
+        transformed_score20 = _transform_score(raw_score20, alpha, beta, gamma)
+        scores.append(
+            transformed_score20 / 20 * maximum
+            if transformed_score20 is not None
             else 0.0
         )
-        for row in rubric
-    ]
     if not labels:
         return ""
 
@@ -295,6 +323,9 @@ def generate_student_pdf(
     output_pdf_path: str,
     provider=None,
     report_mode="long",
+    alpha=1.0,
+    beta=0.0,
+    gamma=1.0,
 ) -> str:
     """Compile a student's illustrated feedback PDF and return its output path.
 
@@ -352,18 +383,23 @@ def generate_student_pdf(
         question: _strip_section_markers(section)
         for question, section in raw_answer_sections.items()
     }
-    scores = [
+    raw_scores = [
         float(row["note_prof"] if row["validee_par_prof"] else row["note_llm"])
         for row in rubric
         if (row["note_prof"] if row["validee_par_prof"] else row["note_llm"]) is not None
     ]
-    total_score = sum(scores) if scores else None
+    total_score = sum(raw_scores) if raw_scores else None
+    transformed_total_score20 = (
+        _transform_score(total_score / max_points * 20, alpha, beta, gamma)
+        if total_score is not None and max_points > 0
+        else None
+    )
 
     with tempfile.TemporaryDirectory(prefix=".student-report-", dir=TEMPLATE_PATH.parent) as temp:
         work_dir = Path(temp)
         shutil.copyfile(TEMPLATE_PATH, work_dir / TEMPLATE_PATH.name)
         shutil.copytree(TEMPLATE_PATH.parent / "vendor", work_dir / "vendor")
-        performance_chart = _performance_chart_path(rubric, work_dir)
+        performance_chart = _performance_chart_path(rubric, work_dir, alpha, beta, gamma)
         general_appreciation = _student_general_appreciation(database_path, copie_id, provider)
         questions = []
         for index, row in enumerate(rubric, start=1):
@@ -382,6 +418,11 @@ def generate_student_pdf(
             answer = _strip_repeated_statement(answer, statement)
             if not answer:
                 answer = "Corrigé indisponible."
+            transformed_grade20 = None
+            if grade is not None:
+                maximum = float(row["points"] or 0)
+                raw_grade20 = float(grade) / maximum * 20 if maximum > 0 else 0.0
+                transformed_grade20 = _transform_score(raw_grade20, alpha, beta, gamma)
             questions.append(
                 {
                     "titre": _report_text(row["question"]),
@@ -400,7 +441,11 @@ def generate_student_pdf(
                         if comment
                         else "Aucune appréciation."
                     ),
-                    "note": _score(grade, float(row["points"])),
+                    "note": (
+                        f"{transformed_grade20:.2f} / 20"
+                        if transformed_grade20 is not None
+                        else "Non notée"
+                    ),
                     "crop_image_path": _image_path(
                         project_dir,
                         (
@@ -418,13 +463,25 @@ def generate_student_pdf(
             "copie_id": str(copie_id),
             "nom": _report_text(student["nom"]) or "Non renseigné",
             "prenom": _report_text(student["prenom"]) or "Non renseigné",
-            "note_globale": _score(total_score, max_points),
-            "moyenne_promotion": (
-                _score(sum(averages) / len(averages), max_points) if averages else "Non disponible"
+            "note_globale": (
+                f"{transformed_total_score20:.2f} / 20"
+                if transformed_total_score20 is not None
+                else "Non notée"
             ),
-            "note_sur_20": _score_out_of_20(total_score, max_points),
-            "moyenne_sur_20": _score_out_of_20(
-                sum(averages) / len(averages) if averages else None, max_points
+            "moyenne_promotion": (
+                f"{_transform_score((sum(averages) / len(averages)) / max_points * 20, alpha, beta, gamma):.2f} / 20"
+                if averages and max_points > 0
+                else "Non disponible"
+            ),
+            "note_sur_20": (
+                f"{transformed_total_score20:.2f} / 20"
+                if transformed_total_score20 is not None
+                else "Non disponible"
+            ),
+            "moyenne_sur_20": (
+                f"{_transform_score((sum(averages) / len(averages)) / max_points * 20, alpha, beta, gamma):.2f} / 20"
+                if averages and max_points > 0
+                else "Non disponible"
             ),
             "titre": next(
                 (

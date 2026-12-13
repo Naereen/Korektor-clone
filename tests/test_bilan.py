@@ -46,9 +46,15 @@ class TestBilanPage:
         """The dashboard offers a batch action and a PDF link for each copy."""
         content = client.get("/bilan").data.decode("utf-8")
         assert 'id="generate-all-pdfs-button"' in content
-        assert "/api/copies/generate-all-pdfs" in content
+        assert "/api/bilan/reports/batch" in content
         assert "/api/copies/${copyId}/pdf" in content
         assert "PDF élève" in content
+        assert 'id="report-compare-modal"' in content
+        assert 'id="include-incomplete-reports"' in content
+        assert 'id="download-reports-zip"' in content
+        assert 'id="open-reports-folder-button"' in content
+        assert "Rapport court" in content
+        assert "Rapport long" in content
 
     def test_question_dispersion_reserves_space_for_title(self, client):
         """Ensure the Plotly title is not clipped by the chart boundary."""
@@ -83,11 +89,16 @@ class TestBilanPage:
         assert "function applyWantedAverageAndMaximum()" in content
         assert 'id="score-transform-chart"' in content
         assert "function renderScoreScatter" in content
+        assert "Notes brutes / 20" in content
+        assert "Notes transformées du i-ème meilleur étudiant" in content
         assert "Rang (1er étudiant au meilleur)" in content
         assert "truncateTwo" in content
         assert "Régression : y =" in content
         assert "R² =" in content
         assert "RMSE =" in content
+        assert 'id="previous-student-chart"' in content
+        assert 'id="next-student-chart"' in content
+        assert "function navigateStudentChart" in content
 
 
 class TestBilanApi:
@@ -113,6 +124,53 @@ class TestBilanApi:
         # Le total des corrections par copie ne peut pas dépasser nb_questions
         for note in data["notes"]:
             assert note["nb_corr"] <= data["nb_questions"]
+
+    def test_report_status_and_open_directory(self, client):
+        status = client.get("/api/bilan/reports/status")
+        assert status.status_code == 200
+        assert "reports" in status.get_json()
+
+        opened = client.get("/api/bilan/reports/open")
+        assert opened.status_code == 200
+        assert opened.get_json()["success"] is True
+        assert opened.get_json()["directory"].endswith("exports_pdf")
+
+        zipped = client.post(
+            "/api/bilan/reports/zip",
+            json={"formats": ["long"], "include_incomplete": False},
+        )
+        assert zipped.status_code in (200, 404)
+
+    def test_report_batch_can_exclude_incomplete_copies(self, client, tmp_path, monkeypatch):
+        from app import config
+        from database import get_db, init_db
+
+        monkeypatch.setattr(config, "project_dir", str(tmp_path))
+        db = get_db(str(tmp_path))
+        init_db(db)
+        db.executemany(
+            "INSERT INTO bareme (id, question, type_qcm, points) VALUES (?, ?, ?, ?)",
+            [(1, "Q1", 0, 2), (2, "Q2", 0, 2)],
+        )
+        db.executemany(
+            "INSERT INTO copies (id) VALUES (?)",
+            [(1,), (2,)],
+        )
+        db.execute(
+            "INSERT INTO corrections (copie_id, bareme_id, reponse_etudiant, note_llm) "
+            "VALUES (1, 1, 'x', 1)"
+        )
+        db.commit()
+        db.close()
+
+        response = client.post(
+            "/api/bilan/reports/batch",
+            json={"formats": ["long"], "include_incomplete": False},
+        )
+        assert response.status_code == 200
+        data = response.get_json()
+        assert data["generated"] == 0
+        assert data["requested"] == 0
 
     def test_csv_contains_transformed_score_column(self, client):
         """The CSV export accepts alpha/beta/gamma and includes the transformed score."""

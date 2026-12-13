@@ -32,6 +32,8 @@ import threading
 import time
 import traceback
 import unicodedata
+import zipfile
+import zipfile
 from collections import defaultdict
 from contextlib import closing
 from dataclasses import dataclass
@@ -106,6 +108,9 @@ class ProjectConfig:
         self.project_name = "exemple"
         self.inference_provider = DEFAULT_PROVIDER
         self.header_ratio = 0.15
+        self.score_alpha = 1.0
+        self.score_beta = 0.0
+        self.score_gamma = 1.0
         self.left_margin_ratio = 0.0
         self.right_margin_ratio = 0.0
         self.load()
@@ -165,6 +170,14 @@ class ProjectConfig:
                     except (TypeError, ValueError):
                         self.left_margin_ratio = 0.0
                         self.right_margin_ratio = 0.0
+                    try:
+                        self.score_alpha = max(0.0, min(4.0, float(data.get("score_alpha", 1.0))))
+                        self.score_beta = max(-10.0, min(10.0, float(data.get("score_beta", 0.0))))
+                        self.score_gamma = max(0.01, min(2.0, float(data.get("score_gamma", 1.0))))
+                    except (TypeError, ValueError):
+                        self.score_alpha = 1.0
+                        self.score_beta = 0.0
+                        self.score_gamma = 1.0
             except:
                 pass
 
@@ -179,6 +192,9 @@ class ProjectConfig:
                     "header_ratio": self.header_ratio,
                     "left_margin_ratio": self.left_margin_ratio,
                     "right_margin_ratio": self.right_margin_ratio,
+                    "score_alpha": self.score_alpha,
+                    "score_beta": self.score_beta,
+                    "score_gamma": self.score_gamma,
                 },
                 f,
                 ensure_ascii=False,
@@ -2722,6 +2738,9 @@ def api_student_pdf(copie_id):
                 str(db_path),
                 str(pdf_path),
                 provider=get_provider(config.inference_provider),
+                alpha=config.score_alpha,
+                beta=config.score_beta,
+                gamma=config.score_gamma,
             )
         return send_file(pdf_path, mimetype="application/pdf", as_attachment=False)
     except (OSError, RuntimeError, sqlite3.Error) as error:
@@ -2747,11 +2766,264 @@ def api_student_short_pdf(copie_id):
                 str(pdf_path),
                 provider=get_provider(config.inference_provider),
                 report_mode="short",
+                alpha=config.score_alpha,
+                beta=config.score_beta,
+                gamma=config.score_gamma,
             )
         return send_file(pdf_path, mimetype="application/pdf", as_attachment=False)
     except (OSError, RuntimeError, sqlite3.Error) as error:
         app.logger.exception("Impossible de générer le PDF court de la copie %s", copie_id)
         return jsonify({"error": f"Génération du PDF court impossible : {error}"}), 500
+
+
+def _student_report_filename(copie_id, report_mode):
+    """Return the normalized PDF filename for one copy and format."""
+    mode = "court" if report_mode == "short" else "long"
+    return f"Rapport_{mode}_copie_{int(copie_id):02d}.pdf"
+
+
+def _copy_is_complete(db, copie_id, question_count=None):
+    """Return whether a copy has one correction row for every rubric question."""
+    if question_count is None:
+        question_count = db.execute("SELECT COUNT(*) FROM bareme").fetchone()[0]
+    if question_count <= 0:
+        return False
+    correction_count = db.execute(
+        "SELECT COUNT(*) FROM corrections WHERE copie_id = ?", (copie_id,)
+    ).fetchone()[0]
+    return correction_count >= question_count
+
+
+def _student_report_status(copie_id, report_mode):
+    """Describe a report as absent, generated or stale."""
+    project_dir = Path(config.project_dir).resolve()
+    pdf_path = (project_dir / "exports_pdf" / _student_report_filename(copie_id, report_mode)).resolve()
+    if not pdf_path.is_file():
+        return {"status": "absent", "exists": False, "filename": pdf_path.name}
+
+    source_mtime = 0.0
+    db_path = project_dir / "korektor.db"
+    if db_path.is_file():
+        source_mtime = max(source_mtime, db_path.stat().st_mtime)
+    with closing(get_db(str(project_dir))) as db:
+        row = db.execute(
+            """SELECT MAX(COALESCE(date_validation, date_correction_llm)) AS source_date
+               FROM corrections WHERE copie_id = ?""",
+            (copie_id,),
+        ).fetchone()
+    if row and row["source_date"]:
+        try:
+            parsed = datetime.fromisoformat(str(row["source_date"]).replace("Z", "+00:00"))
+            if parsed.tzinfo is not None:
+                parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+            source_mtime = max(source_mtime, parsed.timestamp())
+        except (TypeError, ValueError):
+            pass
+
+    status = "generated" if pdf_path.stat().st_mtime >= source_mtime else "stale"
+    return {
+        "status": status,
+        "exists": True,
+        "filename": pdf_path.name,
+        "mtime": datetime.fromtimestamp(pdf_path.stat().st_mtime, timezone.utc).isoformat(),
+    }
+
+
+@app.route("/api/bilan/reports/status")
+def api_bilan_report_status():
+    """Return normalized report presence and freshness for every copy."""
+    try:
+        project_dir = Path(config.project_dir).resolve()
+        with closing(get_db(str(project_dir))) as db:
+            copies = db.execute("SELECT id FROM copies ORDER BY id").fetchall()
+            question_count = db.execute("SELECT COUNT(*) FROM bareme").fetchone()[0]
+            reports = {}
+            for copy_row in copies:
+                copie_id = int(copy_row["id"])
+                reports[str(copie_id)] = {
+                    "complete": _copy_is_complete(db, copie_id, question_count),
+                    "court": _student_report_status(copie_id, "short"),
+                    "long": _student_report_status(copie_id, "long"),
+                }
+        return jsonify({"reports": reports})
+    except (OSError, sqlite3.Error) as error:
+        return jsonify({"error": f"Impossible de lire les états des rapports : {error}"}), 500
+
+
+@app.route("/api/bilan/reports/batch", methods=["POST"])
+def api_bilan_report_batch():
+    """Generate selected normalized reports without stopping after one failure."""
+    db_path = Path(config.get_path("korektor.db")).resolve()
+    if not db_path.is_file():
+        return jsonify({"error": "Base de données introuvable pour ce projet"}), 404
+
+    data = request.get_json(silent=True) or {}
+    formats = data.get("formats", ["long", "short"])
+    if not isinstance(formats, list):
+        return jsonify({"error": "Format de rapports invalide."}), 400
+    formats = [mode for mode in formats if mode in ("long", "short")]
+    if not formats:
+        return jsonify({"error": "Aucun format de rapport demandé."}), 400
+    include_incomplete = data.get("include_incomplete", False) is True
+    raw_copy_ids = data.get("copy_ids")
+    if raw_copy_ids is not None and not isinstance(raw_copy_ids, list):
+        return jsonify({"error": "Liste de copies invalide."}), 400
+
+    try:
+        with closing(get_db(config.project_dir)) as db:
+            question_count = db.execute("SELECT COUNT(*) FROM bareme").fetchone()[0]
+            all_copy_ids = [
+                int(row["id"])
+                for row in db.execute("SELECT id FROM copies ORDER BY id").fetchall()
+            ]
+            if raw_copy_ids is None:
+                copy_ids = all_copy_ids
+            else:
+                copy_ids = sorted({
+                    int(copy_id)
+                    for copy_id in raw_copy_ids
+                    if str(copy_id).isdigit()
+                })
+                copy_ids = [copy_id for copy_id in copy_ids if copy_id in all_copy_ids]
+            if not include_incomplete:
+                copy_ids = [
+                    copy_id
+                    for copy_id in copy_ids
+                    if _copy_is_complete(db, copy_id, question_count)
+                ]
+    except (OSError, sqlite3.Error, ValueError) as error:
+        return jsonify({"error": f"Impossible de déterminer les copies : {error}"}), 500
+
+    output_dir = Path(config.get_path("exports_pdf")).resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    started = time.perf_counter()
+    generated = []
+    ignored = []
+    errors = []
+
+    with closing(get_db(config.project_dir)) as db:
+        question_count = db.execute("SELECT COUNT(*) FROM bareme").fetchone()[0]
+
+    for copy_id in copy_ids:
+        complete = _copy_is_complete(get_db(config.project_dir), copy_id, question_count)
+        if not include_incomplete and not complete:
+            ignored.append({"copie_id": copy_id, "reason": "copie_incomplete"})
+            continue
+        for mode in formats:
+            filename = _student_report_filename(copy_id, mode)
+            try:
+                generate_student_pdf(
+                    copy_id,
+                    str(db_path),
+                    str(output_dir / filename),
+                    provider=get_provider(config.inference_provider),
+                    report_mode=mode,
+                    alpha=config.score_alpha,
+                    beta=config.score_beta,
+                    gamma=config.score_gamma,
+                )
+                generated.append({"copie_id": copy_id, "format": mode, "filename": filename})
+            except (OSError, RuntimeError, sqlite3.Error) as error:
+                app.logger.exception("Échec du rapport %s pour la copie %s", mode, copy_id)
+                errors.append({"copie_id": copy_id, "format": mode, "error": str(error)})
+
+    return jsonify({
+        "success": not errors,
+        "requested": len(copy_ids) * len(formats),
+        "generated": len(generated),
+        "ignored": len(ignored),
+        "failed": len(errors),
+        "duration_seconds": round(time.perf_counter() - started, 3),
+        "files": generated,
+        "ignored_copies": ignored,
+        "errors": errors,
+    })
+
+
+@app.route("/api/bilan/reports/zip", methods=["POST"])
+def api_bilan_report_zip():
+    """Create a ZIP archive containing normalized report PDFs."""
+    data = request.get_json(silent=True) or {}
+    include_incomplete = data.get("include_incomplete", False) is True
+    formats = data.get("formats", ["long", "short"])
+    if not isinstance(formats, list):
+        return jsonify({"error": "Format de rapports invalide."}), 400
+    formats = [mode for mode in formats if mode in ("long", "short")]
+    if not formats:
+        return jsonify({"error": "Aucun format de rapport demandé."}), 400
+
+    project_dir = Path(config.project_dir).resolve()
+    output_dir = project_dir / "exports_pdf"
+    output_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = output_dir / "Rapports_Bilan.zip"
+    db_path = project_dir / "korektor.db"
+    if not db_path.is_file():
+        return jsonify({"error": "Base de données introuvable pour ce projet"}), 404
+
+    with closing(get_db(str(project_dir))) as db:
+        question_count = db.execute("SELECT COUNT(*) FROM bareme").fetchone()[0]
+        copy_ids = [
+            int(row["id"])
+            for row in db.execute("SELECT id FROM copies ORDER BY id").fetchall()
+        ]
+        if not include_incomplete:
+            copy_ids = [
+                copy_id
+                for copy_id in copy_ids
+                if _copy_is_complete(db, copy_id, question_count)
+            ]
+
+    errors = []
+    included = []
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for copy_id in copy_ids:
+            for mode in formats:
+                filename = _student_report_filename(copy_id, mode)
+                pdf_path = output_dir / filename
+                if not pdf_path.is_file():
+                    try:
+                        generate_student_pdf(
+                            copy_id,
+                            str(db_path),
+                            str(pdf_path),
+                            provider=get_provider(config.inference_provider),
+                            report_mode=mode,
+                            alpha=config.score_alpha,
+                            beta=config.score_beta,
+                            gamma=config.score_gamma,
+                        )
+                    except (OSError, RuntimeError, sqlite3.Error) as error:
+                        errors.append({"copie_id": copy_id, "format": mode, "error": str(error)})
+                        continue
+                if pdf_path.is_file():
+                    archive.write(pdf_path, arcname=filename)
+                    included.append(filename)
+
+    if not included:
+        return jsonify({
+            "success": False,
+            "error": "Aucun rapport disponible pour créer l’archive.",
+            "errors": errors,
+        }), 404
+    return send_file(
+        zip_path,
+        mimetype="application/zip",
+        as_attachment=True,
+        download_name="Rapports_Bilan.zip",
+    )
+
+
+@app.route("/api/bilan/reports/open")
+def api_bilan_report_open():
+    """Return the safe local report directory for the active project."""
+    project_dir = Path(config.project_dir).resolve()
+    output_dir = (project_dir / "exports_pdf").resolve()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    return jsonify({
+        "success": True,
+        "directory": str(output_dir),
+        "relative_directory": str(output_dir.relative_to(project_dir)),
+    })
 
 
 @app.route("/api/copies/generate-all-pdfs", methods=["POST"])
@@ -2785,6 +3057,9 @@ def api_generate_all_student_pdfs():
                 str(db_path),
                 str(output_dir / f"Rapport_long_copie_{copy_id:02d}.pdf"),
                 provider=get_provider(config.inference_provider),
+                alpha=config.score_alpha,
+                beta=config.score_beta,
+                gamma=config.score_gamma,
             )
             generate_student_pdf(
                 copy_id,
@@ -2792,6 +3067,9 @@ def api_generate_all_student_pdfs():
                 str(output_dir / f"Rapport_court_copie_{copy_id:02d}.pdf"),
                 provider=get_provider(config.inference_provider),
                 report_mode="short",
+                alpha=config.score_alpha,
+                beta=config.score_beta,
+                gamma=config.score_gamma,
             )
             generated += 1
         except (OSError, RuntimeError, sqlite3.Error) as error:
@@ -4155,6 +4433,31 @@ def api_resume_correcteur_pdf():
             project_dir=project_dir,
         )
         return jsonify({"error": f"Impossible de générer le rapport PDF : {error}"}), 500
+
+
+@app.route("/api/bilan/score-transform", methods=["GET", "POST"])
+def api_bilan_score_transform():
+    """Read or persist the project-wide score transformation used by reports."""
+    if request.method == "GET":
+        return jsonify({
+            "alpha": config.score_alpha,
+            "beta": config.score_beta,
+            "gamma": config.score_gamma,
+        })
+    data = request.get_json(silent=True) or {}
+    try:
+        alpha = float(data.get("alpha", config.score_alpha))
+        beta = float(data.get("beta", config.score_beta))
+        gamma = float(data.get("gamma", config.score_gamma))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Paramètres de transformation invalides."}), 400
+    if alpha < 0 or alpha > 4 or beta < -10 or beta > 10 or gamma <= 0 or gamma > 2:
+        return jsonify({"error": "Paramètres de transformation hors des plages autorisées."}), 400
+    config.score_alpha = alpha
+    config.score_beta = beta
+    config.score_gamma = gamma
+    config.save()
+    return jsonify({"success": True, "alpha": alpha, "beta": beta, "gamma": gamma})
 
 
 @app.route("/documentation")

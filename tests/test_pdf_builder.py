@@ -92,14 +92,17 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
         str(tmp_path / "korektor.db"),
         "rapports_pdf/Copie_01.pdf",
         provider="fake",
+        alpha=1,
+        beta=2,
+        gamma=1,
     )
 
     assert result == str(tmp_path / "rapports_pdf" / "Copie_01.pdf")
     assert captured["nom"] == "Éloi" and captured["prenom"] == "Anaïs"
-    assert captured["note_globale"] == "2 / 3"
-    assert captured["moyenne_promotion"] == "1.5 / 3"
-    assert captured["note_sur_20"] == "13.33 / 20"
-    assert captured["moyenne_sur_20"] == "10.00 / 20"
+    assert captured["note_globale"] == "15.33 / 20"
+    assert captured["moyenne_promotion"] == "12.00 / 20"
+    assert captured["note_sur_20"] == "15.33 / 20"
+    assert captured["moyenne_sur_20"] == "12.00 / 20"
     assert captured["questions"][0]["section_titles"] == ["Thème #strong[test]"]
     assert (
         "#underline[#emph[Nom]:]" in captured["questions"][0]["enonce"]
@@ -113,6 +116,7 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
         captured["questions"][0]["appreciation"]
         == "Attention : si $n = 0$, alors $p + 1$ et $p >= 0$."
     )
+    assert captured["questions"][0]["note"] == "17.00 / 20"
     assert captured["questions"][0]["crop_image_path"] == "question-1.png"
     assert captured["questions"][1]["crop_image_path"] == ""
     assert captured["performance_chart_path"] == "performance-chart.png"
