@@ -412,6 +412,7 @@ def generate_student_pdf(
         for index, row in enumerate(rubric, start=1):
             grade = row["note_prof"] if row["validee_par_prof"] else row["note_llm"]
             comment = row["commentaire_prof"] if row["validee_par_prof"] else row["commentaire_llm"]
+            maximum = my_float(row["points"] or 0)
             statement = _strip_section_markers(
                 row["texte_question"]
                 or subject_sections.get(row["question"])
@@ -425,11 +426,6 @@ def generate_student_pdf(
             answer = _strip_repeated_statement(answer, statement)
             if not answer:
                 answer = "Corrigé indisponible."
-            transformed_grade20 = None
-            if grade is not None:
-                maximum = float(row["points"] or 0)
-                raw_grade20 = float(grade) / maximum * 20 if maximum > 0 else 0.0
-                transformed_grade20 = _transform_score(raw_grade20, alpha, beta, gamma)
             questions.append(
                 {
                     "titre": _report_text(row["question"]),
@@ -448,11 +444,8 @@ def generate_student_pdf(
                         if comment
                         else "Aucune appréciation."
                     ),
-                    "note": (
-                        f"{transformed_grade20:.2f} / 20"
-                        if transformed_grade20 is not None
-                        else "Non notée"
-                    ),
+                    "appreciation_markdown": _report_text(comment) if comment else "Aucune appréciation.",
+                    "note": _score(grade, maximum) if maximum > 0 else "Non notée",
                     "crop_image_path": "" if report_mode == "short" else _image_path(
                         project_dir,
                         (
@@ -504,6 +497,7 @@ def generate_student_pdf(
                 general_appreciation,
                 allow_raw_typst=False,
             ),
+            "appreciation_generale_markdown": _report_text(general_appreciation),
             "questions": questions,
         }
         serialized_data = json.dumps(data, ensure_ascii=False)

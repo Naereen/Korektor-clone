@@ -63,8 +63,8 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
         (json.dumps([{"bbox_2d": [100, 100, 500, 500], "label": "Bonne idée"}]),),
     )
     db.execute(
-        "INSERT INTO corrections (copie_id, bareme_id, reponse_etudiant, note_llm) "
-        "VALUES (1, 2, 'B', 0.5)"
+        "INSERT INTO corrections (copie_id, bareme_id, reponse_etudiant, note_llm, commentaire_llm) "
+        "VALUES (1, 2, 'B', 0.5, 'Une **appréciation IA** avec :\n\n- un point fort\n- une piste d’amélioration')"
     )
     db.execute(
         "INSERT INTO corrections (copie_id, bareme_id, reponse_etudiant, note_llm) "
@@ -116,7 +116,7 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
         captured["questions"][0]["appreciation"]
         == "Attention : si $n = 0$, alors $p + 1$ et $p >= 0$."
     )
-    assert captured["questions"][0]["note"] == "17.00 / 20"
+    assert captured["questions"][0]["note"] == "1.5 / 2"
     assert captured["questions"][0]["crop_image_path"] == "question-1.png"
     assert captured["questions"][1]["crop_image_path"] == ""
     assert captured["performance_chart_path"] == "performance-chart.png"
@@ -141,8 +141,11 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
         assert "Attention" in text
         assert "n = 0" in text
         assert "p + 1" in text
-        assert "p >= 0" in text
+        assert "appréciation IA" in text
+        assert "un point fort" in text
+        assert "une piste d’amélioration" in text
         assert "Appréciation générale" in text
+        assert "Appréciation du correcteur" in text
         assert "Synthèse générale de la copie." in text
         assert "Résultats détaillés" in text
         assert text.index("Thème test") < text.index("Q1") < text.index("Énoncé")
@@ -211,10 +214,10 @@ def test_generate_short_student_pdf(tmp_path):
     db = get_db(str(tmp_path))
     init_db(db)
     db.execute("INSERT INTO sujet (contenu) VALUES ('# Évaluation')")
-    db.execute("INSERT INTO corrige (contenu) VALUES ('**Q1.** Réponse attendue')")
+    db.execute("INSERT INTO corrige (contenu) VALUES ('**Q1.** Corrigé visible en court')")
     db.execute(
         "INSERT INTO bareme (id, question, texte_question, reponse_attendue, type_qcm, points) "
-        "VALUES (1, 'Q1', 'Énoncé visible seulement en long', 'Corrigé caché en court', 0, 2)"
+        "VALUES (1, 'Q1', 'Énoncé visible en court', 'Corrigé visible en court', 0, 2)"
     )
     db.execute("INSERT INTO copies (id, nom, prenom) VALUES (1, 'Court', 'Étudiant')")
     db.execute(
@@ -233,12 +236,13 @@ def test_generate_short_student_pdf(tmp_path):
     with pymupdf.open(result) as document:
         text = "\n".join(page.get_text() for page in document)
     assert "Remarque courte" in text
-    assert "Énoncé visible seulement en long" not in text
-    assert "Corrigé caché en court" not in text
+    assert "Énoncé visible en court" in text
+    assert "Corrigé visible en court" in text
     source_dir = tmp_path / "rapports_typst" / "copie_01"
     source_data = json.loads(
         (source_dir / "data_copie_01.json").read_text(encoding="utf-8")
     )
+    assert source_data["questions"][0]["note"] == "1.5 / 2"
     assert all(
         question["crop_image_path"] == ""
         for question in source_data["questions"]
