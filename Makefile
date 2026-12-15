@@ -21,9 +21,11 @@
 # Les dépendances sont déclarées dans pyproject.toml et gérées par uv.
 
 .DEFAULT_GOAL := help
+SHELL=/usr/bin/env /bin/bash
 
 PYTHON := uv run python
 PYTEST := uv run pytest
+MONBUREAUNUMERIQUE_PASSWORD := $(shell echo $MONBUREAUNUMERIQUE_PASSWORD)
 
 .PHONY: help run test coverage compile check format format-check
 
@@ -33,6 +35,9 @@ help: ## Affiche les commandes disponibles
 
 run: ## Lance l'application Flask
 	$(PYTHON) correct_ai/app.py
+
+send_emails:
+	./send_pdf_summary_by_email.py --dry-run --delay 10 --sender lilian.besson@monbureaunumerique.fr --smtp-password $(MONBUREAUNUMERIQUE_PASSWORD) --smtp-user lilian.besson@monbureaunumerique.fr --csv ./DS-01-MP2I-13-nov-2026/liste-etudiants.csv --subject "[MP2I] Rapport individualisé de correction pour le DS 1 du 13/11/2026 - expérimental." --body-file ./corps_mail.txt --pdf-pattern "Rapport_court_copie_{copy_id:02d}.pdf" --pdf-dir ./DS-01-MP2I-13-nov-2026/exports_pdf/
 
 test: ## Lance tous les tests
 	$(PYTEST) tests

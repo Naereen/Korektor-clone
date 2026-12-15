@@ -25,7 +25,7 @@ from correct_ai.image_processing import is_valid_question_box
 from correct_ai.llm_providers import ask_llm
 
 TEMPLATE_PATH = Path(__file__).resolve().parent / "templates" / "student_report.typ"
-_QUESTION_HEADING = re.compile(r"(?m)^\s*\*\*(Q[\w.-]+)\.\*\*\s*")
+_QUESTION_HEADING = re.compile(r"(?m)^\s*(?:[-*+]\s+)?\*\*(Q[\w.-]+)\.\*\*\s*")
 _SUBJECT_MARKER = re.compile(r"\(--(Q[\w.-]+)\)")
 _ATX_HEADING = re.compile(r"(?m)^(#{1,6})[ \t]+(.+?)\s*$")
 
@@ -56,18 +56,28 @@ def _sections(content: str, pattern: re.Pattern[str]) -> dict[str, str]:
 
 def _section_titles(content: str, pattern: re.Pattern[str]) -> dict[str, list[str]]:
     """Map questions to level-two-or-lower headings that introduce them."""
-    matches = list(pattern.finditer(content))
-    titles = {}
-    for index, match in enumerate(matches):
-        start = matches[index - 1].end() if index else 0
-        section = content[start : match.start()]
-        headings = [
-            heading.group(2).strip()
-            for heading in _ATX_HEADING.finditer(section)
-            if len(heading.group(1)) >= 2
-        ]
-        if headings:
-            titles[match.group(1)] = headings
+    question_matches = list(_QUESTION_HEADING.finditer(content))
+    if pattern is _SUBJECT_MARKER and not question_matches:
+        question_matches = list(pattern.finditer(content))
+
+    titles: dict[str, list[str]] = {}
+    for heading in _ATX_HEADING.finditer(content):
+        if len(heading.group(1)) < 2:
+            continue
+        following_question = next(
+            (
+                question
+                for question in question_matches
+                if question.start() >= heading.end()
+            ),
+            None,
+        )
+        if following_question is None:
+            continue
+        question = following_question.group(1)
+        title = heading.group(2).strip()
+        if title not in titles.setdefault(question, []):
+            titles[question].append(title)
     return titles
 
 

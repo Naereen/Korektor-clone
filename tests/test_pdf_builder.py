@@ -11,7 +11,30 @@ import typst
 from PIL import Image
 
 from correct_ai.database import get_db, init_db
-from correct_ai.pdf_builder import TEMPLATE_PATH, _image_path, generate_student_pdf
+from correct_ai.pdf_builder import (
+    TEMPLATE_PATH,
+    _SUBJECT_MARKER,
+    _section_titles,
+    _image_path,
+    generate_student_pdf,
+)
+
+
+def test_section_titles_follow_the_next_real_question():
+    subject = (
+        "## Ex.1 : Cours\n"
+        "- **Q5.** Question cinq\n"
+        "- **Q6.** Question six\n"
+        "## Ex.2 : Primalité\n"
+        "(--Q6)\n"
+        "- **Q7.** Question sept\n"
+        "(--Q7)\n"
+    )
+
+    assert _section_titles(subject, _SUBJECT_MARKER) == {
+        "Q5": ["Ex.1 : Cours"],
+        "Q7": ["Ex.2 : Primalité"],
+    }
 
 
 def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
