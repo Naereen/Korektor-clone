@@ -78,12 +78,12 @@
   width: 100%,
   fill: shade,
   stroke: (left: 2pt + rule),
-  inset: (x: 10pt, y: 9pt),
+  inset: (x: 10pt, y: 10pt),
   radius: 2pt,
   breakable: true,
 )[
-  #text(size: 8pt, weight: "bold", fill: rule)[#title]
-  #v(4pt)
+  #text(size: 9pt, weight: "bold", fill: rule)[#title]
+  #v(5pt)
   #content
 ]
 
@@ -106,7 +106,7 @@
 #v(15pt)
 
 #if get-field(data, "appreciation_generale", "") != "" {
-  panel("Appréciation générale", rich-text-comment(get-field(data, "appreciation_generale", "")), rgb("#f4f7fb"), rgb("#355c7d"))
+  panel("Appréciation générale", rich-text-comment(get-field(data, "appreciation_generale_markdown", get-field(data, "appreciation_generale", ""))), rgb("#f4f7fb"), rgb("#355c7d"))
   v(10pt)
 }
 
@@ -130,16 +130,16 @@
       #text(size: 15pt, weight: "bold", fill: ink)[#text(get-field(question, "note", "Non notée"))]
     ]
     #v(6pt)
-    #if report-mode == "long" and get-field(question, "enonce", "") != "" {
+    #if get-field(question, "enonce", "") != "" {
       panel("Énoncé", rich-text-noreponse(get-field(question, "enonce", "")), rgb("#eef3f6"), rgb("#356b8b"))
     }
-    #if report-mode == "long" { v(7pt) }
-    #if report-mode == "long" and get-field(question, "corrige", "") != "" {
+    #v(7pt)
+    #if get-field(question, "corrige", "") != "" {
       panel("Corrigé", rich-text-noreponse(get-field(question, "corrige", "")), rgb("#edf8f1"), rgb("#207a50"))
     }
-    #if report-mode == "long" { v(7pt) }
+    #v(7pt)
     #if get-field(question, "appreciation", "") != "" {
-      panel("Appréciation du correcteur", rich-text-comment(get-field(question, "appreciation", "")), rgb("#fdf0ef"), rgb("#ba3835"))
+      panel("Appréciation du correcteur", rich-text-comment(get-field(question, "appreciation_markdown", get-field(question, "appreciation", ""))), rgb("#fdf0ef"), rgb("#ba3835"))
     }
     #if report-mode == "long" and get-field(question, "crop_image_path", "") != "" {
       v(8pt)
