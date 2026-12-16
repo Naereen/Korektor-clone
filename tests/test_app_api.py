@@ -77,8 +77,8 @@ def test_settings_get_and_post(project_client):
     client, project = project_client
     page = client.get("/settings")
     assert page.status_code == 200
-    assert "ILAAS (Qwen)" in page.get_data(as_text=True)
-    assert "Google Gemini (Flash)" in page.get_data(as_text=True)
+    assert "ILAAS (Gemma)" in page.get_data(as_text=True)
+    assert "Google Gemini" in page.get_data(as_text=True)
     assert client.post("/settings", data={"project_dir": "/missing"}).status_code == 200
     response = client.post(
         "/settings",

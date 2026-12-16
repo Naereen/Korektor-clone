@@ -197,19 +197,40 @@ PROVIDERS: Dict[str, ProviderConfig] = {
         api_key_env="TEXTSYNTH_API_KEY",
         verify_ssl=False,
     ),
+    # https://www.ilaas.fr/liste-des-modeles-llms/
     "ILAAS_OSS": ProviderConfig(
         name="ILAAS_OSS",
         url="https://llm.ilaas.fr/v1/chat/completions",
         # model="gpt-oss-120b",
-        # model="qwen-3-30b",
+        # model="qwen-3.8-27b",
         # model="mistral-small-3.2-24b",
-        model="qwen-3.6-35b-instruct",
+        model="gemma-4-31b",
+        # model="qwen-3.6-35b-instruct",
         api_key_env="ILAAS_API_KEY",
+    ),
+    # https://aistudio.google.com/docs/latest-model
+    "GOOGLE_GEMINI_NEON": ProviderConfig(
+        name="GOOGLE_GEMINI_NEON",
+        url="https://generativelanguage.googleapis.com",
+        model="gemini-4-neon",
+        api_key_env="GEMINI_API_KEY",
+    ),
+    "GOOGLE_GEMINI_CARBON": ProviderConfig(
+        name="GOOGLE_GEMINI_CARBON",
+        url="https://generativelanguage.googleapis.com",
+        model="gemini-4-carbon",
+        api_key_env="GEMINI_API_KEY",
+    ),
+    "GOOGLE_GEMINI_HYDROGEN": ProviderConfig(
+        name="GOOGLE_GEMINI_HYDROGEN",
+        url="https://generativelanguage.googleapis.com",
+        model="gemini-4-hydrogen",
+        api_key_env="GEMINI_API_KEY",
     ),
     "GOOGLE_GEMINI": ProviderConfig(
         name="GOOGLE_GEMINI",
         url="https://generativelanguage.googleapis.com",
-        model="gemini-flash-latest",
+        model="gemini-3.5-flash-lite",
         api_key_env="GEMINI_API_KEY",
     ),
     "OPENAI_MODEL": ProviderConfig(
@@ -247,13 +268,19 @@ PROVIDERS: Dict[str, ProviderConfig] = {
 # DEFAULT_PROVIDER = "MISTRAL_CODESTRAL"
 # DEFAULT_PROVIDER = "IRMA_LLMCODE"
 # DEFAULT_PROVIDER = "UNISTRA_QWEN"
-DEFAULT_PROVIDER = "ILAAS_OSS"
-ACTIVE_PROVIDER = DEFAULT_PROVIDER
 # DEFAULT_PROVIDER = "GB10B_QWEN"
 # DEFAULT_PROVIDER = "MISTRAL_NEMO"
 # DEFAULT_PROVIDER = "LOCAL_QWEN_CODER"
 # DEFAULT_PROVIDER = "MISTRAL_LARGE"
 # DEFAULT_PROVIDER = "PALGANIA_QWEN3"
+
+DEFAULT_PROVIDER = "ILAAS_OSS"
+DEFAULT_PROVIDER = "GOOGLE_GEMINI_CARBON"
+DEFAULT_PROVIDER = "GOOGLE_GEMINI_HYDROGEN"
+DEFAULT_PROVIDER = "GOOGLE_GEMINI_NEON"
+DEFAULT_PROVIDER = "GOOGLE_GEMINI"
+
+ACTIVE_PROVIDER = DEFAULT_PROVIDER
 
 
 def get_provider(

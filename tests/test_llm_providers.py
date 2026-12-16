@@ -82,7 +82,7 @@ def test_get_provider_rejects_unknown_name():
 def test_gemini_provider_uses_flash_model_and_environment_key():
     """The Gemini provider should use the official API key environment variable."""
     provider = get_provider("GOOGLE_GEMINI")
-    assert provider.model == "gemini-flash-latest"
+    assert provider.model == "gemini-3.5-flash-lite"
     assert provider.api_key_env == "GEMINI_API_KEY"
 
 

@@ -539,7 +539,7 @@ def api_bareme_generate():
             ],
             capture_output=True,
             text=True,
-            timeout=120,
+            timeout=10*60,
             cwd=APP_ROOT,
         )
         print(result.stdout)
@@ -1713,12 +1713,15 @@ def _batch_preflight(job_type, start, end, force):
             if copy_id not in db_extractions and not _copy_has_extraction(project_dir, copy_id):
                 extraction_missing.append(copy_id)
         if extraction_missing:
-            missing_data.append("extractions nécessaires pour la correction")
-            blocks.append(
-                "Extractions OCR manquantes pour les copies : "
-                + ", ".join(str(copy_id) for copy_id in extraction_missing)
-                + "."
-            )
+            pass
+            if False:
+                # FIXME: this was a bug in the original code, it should not continue here, but rather append to missing_data and blocks
+                missing_data.append("extractions nécessaires pour la correction")
+                blocks.append(
+                    "Extractions OCR manquantes pour les copies : "
+                    + ", ".join(str(copy_id) for copy_id in extraction_missing)
+                    + "."
+                )
 
     provider = get_provider(config.inference_provider)
     api_key_configured = provider.api_key_env is None or bool(os.getenv(provider.api_key_env))

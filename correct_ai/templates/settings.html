@@ -19,8 +19,11 @@
                         <div class="mb-4">
                             <label for="inference_provider" class="form-label fw-bold">Fournisseur d'inférence</label>
                             <select class="form-select" id="inference_provider" name="inference_provider">
-                                <option value="ILAAS_OSS" {% if current_provider == 'ILAAS_OSS' %}selected{% endif %}>ILAAS (Qwen) - qwen-3.6-35b-instruct</option>
-                                <option value="GOOGLE_GEMINI" {% if current_provider == 'GOOGLE_GEMINI' %}selected{% endif %}>Google Gemini (Flash) - gemini-flash-latest</option>
+                                <option value="ILAAS_OSS" {% if current_provider == 'ILAAS_OSS' %}selected{% endif %}>ILAAS (Gemma) - gemma-4-31b</option>
+                                <option value="GOOGLE_GEMINI_CARBON" {% if current_provider == 'GOOGLE_GEMINI_CARBON' %}selected{% endif %}>Google Gemini (Carbon) - gemini-4-carbon</option>
+                                <option value="GOOGLE_GEMINI_HYDROGEN" {% if current_provider == 'GOOGLE_GEMINI_HYDROGEN' %}selected{% endif %}>Google Gemini (Hydrogen) - gemini-4-hydrogen</option>
+                                <option value="GOOGLE_GEMINI_NEON" {% if current_provider == 'GOOGLE_GEMINI_NEON' %}selected{% endif %}>Google Gemini (Neon) - gemini-4-neon</option>
+                                <option value="GOOGLE_GEMINI" {% if current_provider == 'GOOGLE_GEMINI' %}selected{% endif %}>Google Gemini (3.5 Flash lite) - gemini-3.5-flash-lite</option>
                             </select>
                             <div class="form-text">
                                 <ul>

@@ -158,14 +158,14 @@ def generate_bareme_from_structure(structure_data, project_dir="."):
     )
 
     prompt = (
-        "Tu es un assistant pédagogique, pour une classe de CPGE scientifique filière MP2I, en informatique.\n"
+        "Tu es un assistant pédagogique, pour une classe de CPGE scientifique filière MP2I, pour la matière informatique.\n"
         "Voici la liste des questions d'un examen (format JSON).\n"
         "Voici aussi le corrigé officiel :\n"
         f"<corrige>\n{corrige_content}\n</corrige>\n\n"
         "Pour chaque question, tu dois déterminer :\n"
         "1. Est-ce un QCM ? (Oui/Non)\n"
         "2. Quelle est la réponse attendue (si QCM, indique la bonne case, sinon donne l'attendu exact comme dans le corrigé, sans résumé). Pour reponse, reprends fidèlement et sans la résumer la réponse correspondante du corrigé officiel. Conserve sa formulation et sa mise en forme Markdown. N'ajoute ni balise <markdown>, ni commentaire.\n"
-        "3. Le barème suggéré (points).\n"
+        "3. Le barème suggéré (points). Chaque question est au moins sur 1 point, et il faut veiller à attribuer plus de points aux questions plus longues, plus difficiles et/ou qui demandent plus de connaissances.\n"
         "Suis PRÉCISÉMENT le corrigé officiel pour les réponses attendues.\n"
         "\n"
         f"DATA: {questions_text}\n"
@@ -176,13 +176,13 @@ def generate_bareme_from_structure(structure_data, project_dir="."):
     )
 
     try:
-        # Use UNISTRA_QWEN for consistency
+        # Use the configured provider
         provider = get_provider()
 
         response = ask_llm(
             provider,
             prompt,
-            system_prompt="Tu es un expert en évaluation.",
+            system_prompt="Tu es un expert en évaluation en sciences informatique et en mathématiques.",
             thinking=False,
         )
 
