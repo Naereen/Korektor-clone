@@ -17,6 +17,9 @@ env/
 
 ## Project specific
 
+## Temporary templates
+correct_ai/templates/.*/
+
 ## Artifacts
 .gemini/
 

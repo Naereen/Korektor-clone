@@ -3655,6 +3655,191 @@ def api_rapport_file(copie_id, file_type):
             db.close()
 
 
+class BilanReportBatchJob:
+    """Background job generating selected individualized PDF report formats."""
+
+    def __init__(self):
+        self.running = False
+        self.stop_requested = False
+        self.project_dir = None
+        self.project_key = None
+        self.progress = 0
+        self.total = 0
+        self.completed = 0
+        self.current_action = "Inactif"
+        self.results = []
+        self.logs = []
+        self._batch_started_at = None
+        self._batch_elapsed_seconds = None
+        self._logs_lock = threading.Lock()
+
+    @property
+    def elapsed_seconds(self):
+        if self._batch_started_at is None:
+            return self._batch_elapsed_seconds
+        if self.running:
+            return max(0, int(time.monotonic() - self._batch_started_at))
+        return self._batch_elapsed_seconds
+
+    @property
+    def eta_seconds(self):
+        if self.completed <= 0 or self.total <= self.completed:
+            return 0 if self.total and self.completed >= self.total else None
+        elapsed = self.elapsed_seconds
+        if elapsed is None:
+            return None
+        return max(0, int(elapsed / self.completed * (self.total - self.completed)))
+
+    def append_log(self, message):
+        with self._logs_lock:
+            self.logs.append(str(message))
+            if len(self.logs) > 1000:
+                del self.logs[: len(self.logs) - 1000]
+
+    def start(self, project_dir, formats, include_incomplete, copy_ids=None):
+        if self.running:
+            return False
+        if not try_acquire_project_job(project_dir, "bilan-reports"):
+            return False
+
+        project_dir = os.path.abspath(os.path.realpath(project_dir))
+        formats = [mode for mode in formats if mode in ("long", "short")]
+        if not formats:
+            release_project_job(project_dir, "bilan-reports")
+            return False
+
+        try:
+            with closing(get_db(project_dir)) as db:
+                question_count = db.execute("SELECT COUNT(*) FROM bareme").fetchone()[0]
+                available_ids = [
+                    int(row["id"])
+                    for row in db.execute("SELECT id FROM copies ORDER BY id").fetchall()
+                ]
+                if copy_ids is None:
+                    selected_ids = available_ids
+                else:
+                    requested = {
+                        int(copy_id)
+                        for copy_id in copy_ids
+                        if str(copy_id).isdigit()
+                    }
+                    selected_ids = [copy_id for copy_id in available_ids if copy_id in requested]
+                if not include_incomplete:
+                    selected_ids = [
+                        copy_id
+                        for copy_id in selected_ids
+                        if _copy_is_complete(db, copy_id, question_count)
+                    ]
+        except (OSError, sqlite3.Error, ValueError) as error:
+            release_project_job(project_dir, "bilan-reports")
+            self.append_log(f"Erreur de préparation : {error}")
+            return False
+
+        provider = get_provider(config.inference_provider)
+        db_path = Path(config.get_path("korektor.db")).resolve()
+        output_dir = Path(config.get_path("exports_pdf")).resolve()
+        alpha = config.score_alpha
+        beta = config.score_beta
+        gamma = config.score_gamma
+
+        self.project_dir = project_dir
+        self.project_key = database.project_key(project_dir)
+        self.running = True
+        self.stop_requested = False
+        self.progress = 0
+        self.total = len(selected_ids) * len(formats)
+        self.completed = 0
+        self.results = []
+        self.logs = []
+        self._batch_started_at = time.monotonic()
+        self._batch_elapsed_seconds = 0
+        self.current_action = "Démarrage..."
+        self.append_log(
+            f"Démarrage : {len(selected_ids)} copie(s), {len(formats)} format(s)"
+        )
+
+        def run():
+            try:
+                output_dir.mkdir(parents=True, exist_ok=True)
+                for copy_id in selected_ids:
+                    for mode in formats:
+                        if self.stop_requested:
+                            break
+                        filename = _student_report_filename(copy_id, mode)
+                        self.current_action = (
+                            f"Copie {copy_id} — rapport {mode} "
+                            f"({self.completed + 1}/{self.total})"
+                        )
+                        self.append_log(f"Génération de {filename}...")
+                        try:
+                            generate_student_pdf(
+                                copy_id,
+                                str(db_path),
+                                str(output_dir / filename),
+                                provider=provider,
+                                report_mode=mode,
+                                alpha=alpha,
+                                beta=beta,
+                                gamma=gamma,
+                            )
+                            self.results.append(
+                                {"copie_id": copy_id, "format": mode, "filename": filename}
+                            )
+                            self.append_log(f"OK — {filename}")
+                        except (OSError, RuntimeError, sqlite3.Error) as error:
+                            app.logger.exception(
+                                "Échec du rapport %s pour la copie %s", mode, copy_id
+                            )
+                            self.results.append(
+                                {
+                                    "copie_id": copy_id,
+                                    "format": mode,
+                                    "filename": filename,
+                                    "error": str(error),
+                                }
+                            )
+                            self.append_log(f"Échec — {filename} : {error}")
+                        finally:
+                            self.completed += 1
+                            self.progress = (
+                                int(self.completed / self.total * 100) if self.total else 100
+                            )
+                    if self.stop_requested:
+                        break
+            except Exception as error:
+                app.logger.exception("Échec du lot de rapports individuels")
+                self.append_log(f"Erreur du lot : {error}")
+            finally:
+                if self._batch_started_at is not None:
+                    self._batch_elapsed_seconds = max(
+                        0, int(time.monotonic() - self._batch_started_at)
+                    )
+                    self._batch_started_at = None
+                if self.stop_requested:
+                    self.current_action = "Arrêté"
+                    self.append_log("=== Génération interrompue ===")
+                elif any(result.get("error") for result in self.results):
+                    self.current_action = "Terminé avec des erreurs"
+                    self.append_log("=== Fin avec des erreurs ===")
+                else:
+                    self.progress = 100
+                    self.current_action = "Terminé"
+                    self.append_log("=== Génération terminée ===")
+                if self.project_dir is not None:
+                    release_project_job(self.project_dir, "bilan-reports")
+                self.running = False
+
+        threading.Thread(target=run, daemon=True).start()
+        return True
+
+    def stop(self):
+        if self.running:
+            self.stop_requested = True
+            self.append_log("=== Demande d'arrêt reçue ===")
+            return True
+        return False
+
+
 class ReportBatchJob:
     """Background job regenerating every student's Markdown report then compiling it to PDF."""
 
@@ -3773,6 +3958,59 @@ class ReportBatchJob:
 
 
 report_batch_job = ReportBatchJob()
+bilan_report_batch_job = BilanReportBatchJob()
+
+
+@app.route("/api/bilan/reports/batch/start", methods=["POST"])
+def api_bilan_report_batch_start():
+    data = request.get_json(silent=True) or {}
+    formats = data.get("formats")
+    if not isinstance(formats, list):
+        return jsonify({"error": "Format de rapports invalide."}), 400
+    formats = [mode for mode in formats if mode in ("long", "short")]
+    if not formats:
+        return jsonify({"error": "Aucun format de rapport demandé."}), 400
+    include_incomplete = data.get("include_incomplete", False) is True
+    raw_copy_ids = data.get("copy_ids")
+    if raw_copy_ids is not None and not isinstance(raw_copy_ids, list):
+        return jsonify({"error": "Liste de copies invalide."}), 400
+
+    if bilan_report_batch_job.start(
+        config.project_dir,
+        formats,
+        include_incomplete,
+        raw_copy_ids,
+    ):
+        return jsonify({"success": True})
+    return jsonify(
+        {"success": False, "error": "Un lot de rapports individuels est déjà en cours"}
+    ), 409
+
+
+@app.route("/api/bilan/reports/batch/stop", methods=["POST"])
+def api_bilan_report_batch_stop():
+    if bilan_report_batch_job.stop():
+        return jsonify({"success": True})
+    return jsonify({"success": False, "error": "Aucun lot de rapports actif"}), 400
+
+
+@app.route("/api/bilan/reports/batch/status")
+def api_bilan_report_batch_status():
+    with bilan_report_batch_job._logs_lock:
+        logs = list(bilan_report_batch_job.logs)
+    return jsonify(
+        {
+            "running": bilan_report_batch_job.running,
+            "progress": bilan_report_batch_job.progress,
+            "total": bilan_report_batch_job.total,
+            "completed": bilan_report_batch_job.completed,
+            "action": bilan_report_batch_job.current_action,
+            "elapsed_seconds": bilan_report_batch_job.elapsed_seconds,
+            "eta_seconds": bilan_report_batch_job.eta_seconds,
+            "results": bilan_report_batch_job.results,
+            "logs": logs,
+        }
+    )
 
 
 @app.route("/api/rapports/batch/start", methods=["POST"])

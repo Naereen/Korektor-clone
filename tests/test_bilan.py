@@ -51,6 +51,10 @@ class TestBilanPage:
         assert "Générer les rapports longs" in content
         assert "generateAllStudentPdfs('short')" in content
         assert "generateAllStudentPdfs('long')" in content
+        assert 'id="bilan-report-progress"' in content
+        assert 'id="bilan-report-progress-stop"' in content
+        assert "Temps restant estimé" in content
+        assert "/api/bilan/reports/batch/start" in content
         assert "/api/bilan/reports/batch" in content
         assert "/api/copies/${copyId}/pdf" in content
         assert "PDF élève" in content
@@ -135,6 +139,16 @@ class TestBilanApi:
         status = client.get("/api/bilan/reports/status")
         assert status.status_code == 200
         assert "reports" in status.get_json()
+
+        batch_status = client.get("/api/bilan/reports/batch/status")
+        assert batch_status.status_code == 200
+        assert "progress" in batch_status.get_json()
+
+        invalid_batch = client.post(
+            "/api/bilan/reports/batch/start",
+            json={"formats": ["pdf"]},
+        )
+        assert invalid_batch.status_code == 400
 
         opened = client.get("/api/bilan/reports/open")
         assert opened.status_code == 200

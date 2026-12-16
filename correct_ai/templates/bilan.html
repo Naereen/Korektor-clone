@@ -111,6 +111,32 @@
     </div>
 </div>
 
+<details id="bilan-report-progress" class="card shadow-sm mb-4" hidden>
+    <summary class="card-header d-flex align-items-center justify-content-between gap-2">
+        <span><i class="bi bi-file-earmark-pdf"></i> Génération des rapports individualisés PDF</span>
+        <span id="bilan-report-progress-badge" class="badge bg-secondary">Inactif</span>
+    </summary>
+    <div class="card-body">
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+            <strong id="bilan-report-progress-action">Aucune génération en cours.</strong>
+            <button type="button" id="bilan-report-progress-stop" class="btn btn-outline-danger btn-sm"
+                onclick="stopBilanReportGeneration()" disabled>
+                <i class="bi bi-stop-fill"></i> Interrompre
+            </button>
+        </div>
+        <div class="progress mb-2" style="height: 10px;">
+            <div id="bilan-report-progress-bar" class="progress-bar progress-bar-striped"
+                role="progressbar" style="width: 0%" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+        </div>
+        <div id="bilan-report-progress-text" class="small text-muted mb-2">
+            0 / 0 rapports · Écoulé : 0 s · Temps restant estimé : —
+        </div>
+        <pre id="bilan-report-progress-log"
+            class="border rounded bg-light p-2 mb-0"
+            style="height: 180px; overflow-y: auto; font-family: monospace; font-size: 0.85rem; white-space: pre-wrap;"></pre>
+    </div>
+</details>
+
 <!-- Cartes statistiques -->
 <div class="row mb-4" id="stats-cards">
     <div class="col-md-3">
@@ -594,6 +620,7 @@
 document.addEventListener('DOMContentLoaded', loadBilan);
 document.addEventListener('DOMContentLoaded', () => makeTableSortable('notes-table-el'));
 document.addEventListener('DOMContentLoaded', setupScoreTransformControls);
+document.addEventListener('DOMContentLoaded', resumeBilanReportProgress);
 document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('compare-copy-select').addEventListener('change', event => {
         compareReports(event.target.value);
@@ -610,6 +637,7 @@ let reportStatuses = {};
 const scoreTransform = { alpha: 1, beta: 0, gamma: 1 };
 let scoreTransformTimer = null;
 const scoreTransformStorageKey = 'korektor.bilan.score-transform';
+let bilanReportPollInterval = null;
 
 function persistScoreTransform() {
     try {
@@ -1438,13 +1466,123 @@ async function exportAllCharts() {
     }
 }
 
+function formatBilanReportDuration(seconds) {
+    if (seconds == null) return '—';
+    const total = Math.max(0, Math.floor(seconds));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const remainingSeconds = total % 60;
+    if (hours > 0) {
+        return `${hours} h ${String(minutes).padStart(2, '0')} min ${String(remainingSeconds).padStart(2, '0')} s`;
+    }
+    if (minutes > 0) {
+        return `${minutes} min ${String(remainingSeconds).padStart(2, '0')} s`;
+    }
+    return `${remainingSeconds} s`;
+}
+
+function setBilanReportButtonsDisabled(disabled) {
+    document.getElementById('generate-all-short-pdfs-button').disabled = disabled;
+    document.getElementById('generate-all-long-pdfs-button').disabled = disabled;
+}
+
+async function stopBilanReportGeneration() {
+    if (!confirm('Interrompre la génération des rapports individualisés PDF ?')) return;
+    document.getElementById('bilan-report-progress-stop').disabled = true;
+    await fetch('/api/bilan/reports/batch/stop', {method: 'POST'});
+}
+
+function startBilanReportPolling() {
+    if (bilanReportPollInterval) clearInterval(bilanReportPollInterval);
+    bilanReportPollInterval = setInterval(updateBilanReportProgress, 1000);
+    updateBilanReportProgress();
+}
+
+async function resumeBilanReportProgress() {
+    try {
+        const response = await fetch('/api/bilan/reports/batch/status');
+        if (!response.ok) return;
+        const data = await response.json();
+        if (data.running || data.total > 0) {
+            document.getElementById('bilan-report-progress').hidden = false;
+            document.getElementById('bilan-report-progress').open = true;
+            if (data.running) {
+                startBilanReportPolling();
+            } else {
+                updateBilanReportProgress(data);
+            }
+        }
+    } catch (error) {
+        console.warn('Impossible de reprendre le suivi des rapports PDF.', error);
+    }
+}
+
+async function updateBilanReportProgress(providedData) {
+    try {
+        const data = providedData || await fetch('/api/bilan/reports/batch/status').then(response => response.json());
+        const panel = document.getElementById('bilan-report-progress');
+        const bar = document.getElementById('bilan-report-progress-bar');
+        const badge = document.getElementById('bilan-report-progress-badge');
+        const action = document.getElementById('bilan-report-progress-action');
+        const text = document.getElementById('bilan-report-progress-text');
+        const log = document.getElementById('bilan-report-progress-log');
+        const stopButton = document.getElementById('bilan-report-progress-stop');
+
+        if (data.total > 0) panel.hidden = false;
+        const progress = Math.max(0, Math.min(100, Number(data.progress) || 0));
+        bar.style.width = `${progress}%`;
+        bar.setAttribute('aria-valuenow', String(progress));
+        bar.textContent = `${progress}%`;
+        action.textContent = data.action || 'Génération des rapports PDF';
+        text.textContent =
+            `${data.completed || 0} / ${data.total || 0} rapports · ` +
+            `Écoulé : ${formatBilanReportDuration(data.elapsed_seconds)} · ` +
+            `Temps restant estimé : ${formatBilanReportDuration(data.eta_seconds)}`;
+
+        if (data.logs?.length) {
+            log.textContent = data.logs.join('\n');
+            log.scrollTop = log.scrollHeight;
+        }
+
+        stopButton.disabled = !data.running;
+        setBilanReportButtonsDisabled(data.running);
+        if (data.running) {
+            badge.className = 'badge bg-primary';
+            badge.textContent = 'En cours';
+        } else if (progress >= 100) {
+            badge.className = data.results?.some(result => result.error)
+                ? 'badge bg-warning text-dark'
+                : 'badge bg-success';
+            badge.textContent = data.results?.some(result => result.error)
+                ? 'Terminé avec des erreurs'
+                : 'Terminé';
+        } else if (data.total > 0) {
+            badge.className = 'badge bg-secondary';
+            badge.textContent = 'Arrêté';
+        }
+
+        if (!data.running && bilanReportPollInterval) {
+            clearInterval(bilanReportPollInterval);
+            bilanReportPollInterval = null;
+            setBilanReportButtonsDisabled(false);
+            const topStatus = document.getElementById('generate-all-pdfs-status');
+            const successful = (data.results || []).filter(result => !result.error).length;
+            const failed = (data.results || []).filter(result => result.error).length;
+            topStatus.className = failed
+                ? 'small text-warning mt-1'
+                : 'small text-success mt-1';
+            topStatus.textContent = progress >= 100
+                ? `${successful} rapport(s) généré(s) · ${failed} échec(s).`
+                : `Génération interrompue : ${successful} rapport(s) généré(s) · ${failed} échec(s).`;
+            await loadReportStatuses();
+        }
+    } catch (error) {
+        console.error('Erreur de suivi du lot de rapports PDF', error);
+    }
+}
+
 async function generateAllStudentPdfs(reportFormat) {
-    const shortButton = document.getElementById('generate-all-short-pdfs-button');
-    const longButton = document.getElementById('generate-all-long-pdfs-button');
     const status = document.getElementById('generate-all-pdfs-status');
-    const stats = document.getElementById('report-generation-stats');
-    shortButton.disabled = true;
-    longButton.disabled = true;
     status.className = 'small text-muted mt-1';
     const formatLabel = reportFormat === 'short' ? 'courts' : 'longs';
     status.textContent = `Génération des rapports ${formatLabel} en cours…`;
@@ -1452,7 +1590,7 @@ async function generateAllStudentPdfs(reportFormat) {
         if (!['short', 'long'].includes(reportFormat)) {
             throw new Error('Format de rapport invalide.');
         }
-        const response = await fetch('/api/bilan/reports/batch', {
+        const response = await fetch('/api/bilan/reports/batch/start', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({
@@ -1462,25 +1600,16 @@ async function generateAllStudentPdfs(reportFormat) {
         });
         const result = await response.json();
         if (!response.ok) {
-            const details = (result.errors || []).map(item => `Copie ${item.copie_id} : ${item.error}`).join('; ');
-            throw new Error(`${result.error || 'Échec de la génération.'} ${details}`);
+            throw new Error(result.error || 'Échec du démarrage du lot.');
         }
-        status.className = 'small text-success mt-1';
-        status.textContent = `${result.generated} rapport(s) généré(s) sur ${result.requested}.`;
-        stats.innerHTML =
-            `<strong>Dernier lot :</strong> ${result.requested} demandés · ` +
-            `${result.generated} générés · ${result.ignored} ignorés · ` +
-            `${result.failed} échecs · ${result.duration_seconds} s` +
-            (result.errors?.length
-                ? `<br><span class="text-danger">${result.errors.map(error => `Copie ${error.copie_id} ${error.format}: ${error.error}`).join('<br>')}</span>`
-                : '');
-        await loadReportStatuses();
+        const panel = document.getElementById('bilan-report-progress');
+        panel.hidden = false;
+        panel.open = true;
+        setBilanReportButtonsDisabled(true);
+        startBilanReportPolling();
     } catch (error) {
         status.className = 'small text-danger mt-1';
         status.textContent = `Erreur : ${error.message}`;
-    } finally {
-        shortButton.disabled = false;
-        longButton.disabled = false;
     }
 }
 
