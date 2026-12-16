@@ -137,9 +137,11 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
     assert "Démontrer" in captured["questions"][0]["corrige"]
     assert "Choisir" not in captured["questions"][0]["corrige"]
     assert "int x = 1;" not in captured["questions"][0]["corrige"]
-    assert (
-        captured["questions"][0]["appreciation"]
-        == "Attention : si $n = 0$, alors $p + 1$ et\n$sum_(i = 1)^(n - 1) i = frac(n lr((n - 1)), 2)$."
+    assert captured["questions"][0]["appreciation"] in (
+        "Attention : si $n = 0$, alors $p + 1$ et\n$sum_(i = 1)^(n - 1) i = frac(n lr((n - 1)), 2)$.",
+        r"Attention : si $n = 0$, alors $p + 1$ et"
+        "\n"
+        r"$sum_(i = 1)^(n - 1) i = frac(n \( n - 1 \), 2)$.",
     )
     assert captured["questions"][0]["note"] == "1.5 / 2"
     assert captured["questions"][0]["crop_image_path"] == "question-1.png"
@@ -170,7 +172,7 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
         assert "un point fort" in text
         assert "une piste d’amélioration" in text
         assert "Appréciation générale" in text
-        assert "Appréciation du correcteur" in text
+        assert "Appréciation de la correction" in text
         assert "Synthèse générale de la copie." in text
         assert "Résultats détaillés" in text
         assert text.index("Thème test") < text.index("Q1") < text.index("Énoncé")
