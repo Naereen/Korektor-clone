@@ -14,10 +14,10 @@ def test_read_student_rows_detects_header_and_exports_pdf(tmp_path):
             [
                 ",,CC :,45 convoqués,Date : ,Vendredi",
                 ",,,,",
-                ",TD,N° étudiant,Nom,Prénom,,Email",
-                ",1,0,AAAA PROFESSEUR,Correction,,prof@example.test",
-                ",1,558941,ABRIBAT,Quentin,,quentin@example.test",
-                ",2,118850,AUBIN,Maureen,,",
+                ",TD,N° étudiant,Nom,Prénom,,Email,Copie_ID",
+                ",1,0,AAAA PROFESSEUR,Correction,,prof@example.test,1",
+                ",1,5,ARAGORN,Grandpas,,grandpas@example.test,2",
+                ",2,4,ALPHA,beta,,3",
             ]
         ),
         encoding="utf-8",
@@ -31,7 +31,7 @@ def test_read_student_rows_detects_header_and_exports_pdf(tmp_path):
 
     assert [(prenom, nom, recipient, copy_id) for prenom, nom, recipient, _, copy_id in students] == [
         ("Correction", "AAAA PROFESSEUR", "prof@example.test", 1),
-        ("Quentin", "ABRIBAT", "quentin@example.test", 2),
+        ("Grandpas", "ARAGORN", "grandpas@example.test", 2),
     ]
     assert students[0][3].name == "Copie_01.pdf"
     assert students[1][3].name == "Copie_02.pdf"

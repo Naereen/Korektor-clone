@@ -112,7 +112,12 @@ def find_pdf(
     for candidate in pdf_dir.glob("*"):
         if candidate.is_file() and candidate.suffix.lower() == ".pdf":
             stem = candidate.stem
-            if f"_{copy_id:02d}." in stem or f"_{copy_id}." in stem:
+            if (
+                stem.endswith(f"_{copy_id:02d}")
+                or stem.endswith(f"_{copy_id}")
+                or stem == f"{copy_id:02d}"
+                or stem == str(copy_id)
+            ):
                 return candidate
     return None
 
@@ -125,18 +130,20 @@ def read_student_rows(
     rows = _read_csv(csv_path)
     header_index, header = _find_header(rows)
     students: list[tuple[str, str, str, Path | None, int]] = []
-    # copy_id = 0
+    sequential_copy_id = 0
 
     for row in rows[header_index + 1 :]:
 
-        copy_id = _csv_value(row, header, "copie_id")
-        if copy_id:
+        explicit_copy_id = _csv_value(row, header, "copie_id")
+        if explicit_copy_id:
             try:
-                copy_id = int(copy_id)
+                copy_id = int(explicit_copy_id)
             except ValueError:
-                copy_id = 0
+                sequential_copy_id += 1
+                copy_id = sequential_copy_id
         else:
-            copy_id = 0
+            sequential_copy_id += 1
+            copy_id = sequential_copy_id
 
         prenom = _csv_value(row, header, "prénom", "prenom")
         nom = _csv_value(row, header, "nom")
