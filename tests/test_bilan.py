@@ -45,7 +45,12 @@ class TestBilanPage:
     def test_student_pdf_actions_are_available(self, client):
         """The dashboard offers a batch action and a PDF link for each copy."""
         content = client.get("/bilan").data.decode("utf-8")
-        assert 'id="generate-all-pdfs-button"' in content
+        assert 'id="generate-all-short-pdfs-button"' in content
+        assert 'id="generate-all-long-pdfs-button"' in content
+        assert "Générer les rapports courts" in content
+        assert "Générer les rapports longs" in content
+        assert "generateAllStudentPdfs('short')" in content
+        assert "generateAllStudentPdfs('long')" in content
         assert "/api/bilan/reports/batch" in content
         assert "/api/copies/${copyId}/pdf" in content
         assert "PDF élève" in content

@@ -81,9 +81,13 @@
         <div class="d-flex flex-wrap align-items-center justify-content-between gap-3">
             <h3><i class="bi bi-bar-chart-fill"></i> Bilan - État de la correction</h3>
             <div class="text-end">
-                <button type="button" id="generate-all-pdfs-button" class="btn btn-outline-danger"
-                    onclick="generateAllStudentPdfs()">
-                    <i class="bi bi-file-earmark-pdf"></i> Générer tous les rapports PDF (long)
+                <button type="button" id="generate-all-short-pdfs-button" class="btn btn-outline-primary"
+                    onclick="generateAllStudentPdfs('short')">
+                    <i class="bi bi-file-earmark-pdf"></i> Générer les rapports courts
+                </button>
+                <button type="button" id="generate-all-long-pdfs-button" class="btn btn-outline-danger"
+                    onclick="generateAllStudentPdfs('long')">
+                    <i class="bi bi-file-earmark-pdf"></i> Générer les rapports longs
                 </button>
                 <!-- <button type="button" id="open-reports-folder-button" class="btn btn-outline-dark"
                     onclick="openReportsFolder()">
@@ -91,10 +95,10 @@
                 </button> -->
                 <button type="button" id="export-all-charts-button" class="btn btn-primary"
                     onclick="exportAllCharts()">
-                    <i class="bi bi-folder-symlink"></i> Exporter tous les graphiques (PNG)
+                    <i class="bi bi-folder-symlink"></i> Exporter les graphiques (PNG)
                 </button>
                 <a class="btn btn-success" id="export-bilan-csv" href="/api/bilan/export-csv" download="notes-etudiants.csv">
-                    <i class="bi bi-filetype-csv"></i> Télécharger le tableur de notes (CSV)
+                    <i class="bi bi-filetype-csv"></i> Télécharger le CSV de notes
                 </a>
                 <a class="btn btn-dark" href="/resume_correcteur">
                     Résumé correcteur <i class="bi bi-arrow-right"></i>
@@ -1434,23 +1438,25 @@ async function exportAllCharts() {
     }
 }
 
-async function generateAllStudentPdfs() {
-    const button = document.getElementById('generate-all-pdfs-button');
+async function generateAllStudentPdfs(reportFormat) {
+    const shortButton = document.getElementById('generate-all-short-pdfs-button');
+    const longButton = document.getElementById('generate-all-long-pdfs-button');
     const status = document.getElementById('generate-all-pdfs-status');
     const stats = document.getElementById('report-generation-stats');
-    button.disabled = true;
+    shortButton.disabled = true;
+    longButton.disabled = true;
     status.className = 'small text-muted mt-1';
-    status.textContent = 'Génération des livrets en cours…';
+    const formatLabel = reportFormat === 'short' ? 'courts' : 'longs';
+    status.textContent = `Génération des rapports ${formatLabel} en cours…`;
     try {
-        const formats = [];
-        if (document.getElementById('report-format-long').checked) formats.push('long');
-        if (document.getElementById('report-format-short').checked) formats.push('short');
-        if (!formats.length) throw new Error('Sélectionnez au moins un format de rapport.');
+        if (!['short', 'long'].includes(reportFormat)) {
+            throw new Error('Format de rapport invalide.');
+        }
         const response = await fetch('/api/bilan/reports/batch', {
             method: 'POST',
             headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({
-                formats,
+                formats: [reportFormat],
                 include_incomplete: document.getElementById('include-incomplete-reports').checked
             })
         });
@@ -1473,7 +1479,8 @@ async function generateAllStudentPdfs() {
         status.className = 'small text-danger mt-1';
         status.textContent = `Erreur : ${error.message}`;
     } finally {
-        button.disabled = false;
+        shortButton.disabled = false;
+        longButton.disabled = false;
     }
 }
 
