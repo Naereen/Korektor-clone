@@ -11,6 +11,10 @@
   moyenne_promotion: "Non disponible",
   note_sur_20: "Non disponible",
   moyenne_sur_20: "Non disponible",
+  note_sur_20_brute: "Non disponible",
+  note_sur_20_transformee: "Non disponible",
+  moyenne_sur_20_brute: "Non disponible",
+  moyenne_sur_20_transformee: "Non disponible",
   titre: "Aucune donnée de rapport fournie",
   report_mode: "long",
   performance_chart_path: "",
@@ -68,10 +72,13 @@
   ),
 )
 
-#let rich-text-comment(source) = render-string(
+#let rich-text-comment(source) = eval(
   source,
-  blockquote: quote-block,
-  scope: (horizontalrule: horizontal-rule,),
+  mode: "markup",
+  scope: (
+    blockquote: quote-block,
+    horizontalrule: horizontal-rule,
+  ),
 )
 
 #let panel(title, content, shade, rule) = block(
@@ -99,14 +106,16 @@
     [*Prénom :* #text(get-field(data, "prenom", default-data.prenom))],
     [*Note globale (brute) :* #text(get-field(data, "note_globale", default-data.note_globale))],
     [*Moyenne de classe :* #text(get-field(data, "moyenne_promotion", default-data.moyenne_promotion))],
-    [*Note sur 20 (brute) :* #text(get-field(data, "note_sur_20", default-data.note_sur_20))],
-    [*Moyenne sur 20 :* #text(get-field(data, "moyenne_sur_20", default-data.moyenne_sur_20))],
+    [*Note sur 20 (brute) :* #text(get-field(data, "note_sur_20_brute", get-field(data, "note_sur_20", default-data.note_sur_20)))],
+    [*Note sur 20 (transformée) :* #text(get-field(data, "note_sur_20_transformee", default-data.note_sur_20_transformee))],
+    [*Moyenne sur 20 (brute) :* #text(get-field(data, "moyenne_sur_20_brute", get-field(data, "moyenne_sur_20", default-data.moyenne_sur_20)))],
+    [*Moyenne sur 20 (transformée) :* #text(get-field(data, "moyenne_sur_20_transformee", default-data.moyenne_sur_20_transformee))],
   )
 ]
 #v(15pt)
 
 #if get-field(data, "appreciation_generale", "") != "" {
-  panel("Appréciation générale", rich-text-comment(get-field(data, "appreciation_generale_markdown", get-field(data, "appreciation_generale", ""))), rgb("#f4f7fb"), rgb("#355c7d"))
+  panel("Appréciation générale", rich-text-comment(get-field(data, "appreciation_generale", "")), rgb("#f4f7fb"), rgb("#355c7d"))
   v(10pt)
 }
 
@@ -131,15 +140,15 @@
     ]
     #v(6pt)
     #if get-field(question, "enonce", "") != "" {
-      panel("Énoncé", rich-text-noreponse(get-field(question, "enonce", "")), rgb("#eef3f6"), rgb("#356b8b"))
+      panel("Énoncé (rappel)", rich-text-noreponse(get-field(question, "enonce", "")), rgb("#eef3f6"), rgb("#356b8b"))
     }
     #v(7pt)
     #if get-field(question, "corrige", "") != "" {
-      panel("Corrigé", rich-text-noreponse(get-field(question, "corrige", "")), rgb("#edf8f1"), rgb("#207a50"))
+      panel("Corrigé (proposition)", rich-text-noreponse(get-field(question, "corrige", "")), rgb("#edf8f1"), rgb("#207a50"))
     }
     #v(7pt)
     #if get-field(question, "appreciation", "") != "" {
-      panel("Appréciation du correcteur", rich-text-comment(get-field(question, "appreciation_markdown", get-field(question, "appreciation", ""))), rgb("#fdf0ef"), rgb("#ba3835"))
+      panel("Appréciation de la correction", rich-text-comment(get-field(question, "appreciation", "")), rgb("#fdf0ef"), rgb("#ba3835"))
     }
     #if report-mode == "long" and get-field(question, "crop_image_path", "") != "" {
       v(8pt)

@@ -644,7 +644,7 @@ function loadPersistedScoreTransform() {
         const gamma = Number(stored.gamma);
         if (!Number.isFinite(alpha) || !Number.isFinite(beta) || !Number.isFinite(gamma)) return false;
         if (alpha < 0 || alpha > 4 || beta < -10 || beta > 10 || gamma < 0.01 || gamma > 2) return false;
-        setScoreTransform(alpha, beta, gamma, false);
+        setScoreTransform(alpha, beta, gamma, true);
         return true;
     } catch (error) {
         console.warn('Impossible de restaurer la transformation des notes.', error);

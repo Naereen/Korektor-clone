@@ -406,12 +406,16 @@ def generate_student_pdf(
         if (row["note_prof"] if row["validee_par_prof"] else row["note_llm"]) is not None
     ]
     total_score = sum(raw_scores) if raw_scores else None
+    raw_total_score20 = (
+        total_score / max_points * 20
+        if total_score is not None and max_points > 0
+        else None
+    )
     transformed_total_score20 = (
         _transform_score(total_score / max_points * 20, alpha, beta, gamma)
         if total_score is not None and max_points > 0
         else None
     )
-
     with tempfile.TemporaryDirectory(prefix=".student-report-", dir=TEMPLATE_PATH.parent) as temp:
         work_dir = Path(temp)
         shutil.copyfile(TEMPLATE_PATH, work_dir / TEMPLATE_PATH.name)
@@ -474,21 +478,41 @@ def generate_student_pdf(
             "nom": _report_text(student["nom"]) or "Non renseigné",
             "prenom": _report_text(student["prenom"]) or "Non renseigné",
             "note_globale": (
-                f"{transformed_total_score20:.2f} / 20"
-                if transformed_total_score20 is not None
+                f"{total_score:.2f} / {max_points:g}"
+                if total_score is not None
                 else "Non notée"
             ),
             "moyenne_promotion": (
-                f"{_transform_score((sum(averages) / len(averages)) / max_points * 20, alpha, beta, gamma):.2f} / 20"
+                f"{sum(averages) / len(averages):.2f} / {max_points:g}"
                 if averages and max_points > 0
                 else "Non disponible"
             ),
             "note_sur_20": (
+                f"{raw_total_score20:.2f} / 20"
+                if raw_total_score20 is not None
+                else "Non disponible"
+            ),
+            "moyenne_sur_20": (
+                f"{(sum(averages) / len(averages)) / max_points * 20:.2f} / 20"
+                if averages and max_points > 0
+                else "Non disponible"
+            ),
+            "note_sur_20_brute": (
+                f"{raw_total_score20:.2f} / 20"
+                if raw_total_score20 is not None
+                else "Non disponible"
+            ),
+            "note_sur_20_transformee": (
                 f"{transformed_total_score20:.2f} / 20"
                 if transformed_total_score20 is not None
                 else "Non disponible"
             ),
-            "moyenne_sur_20": (
+            "moyenne_sur_20_brute": (
+                f"{(sum(averages) / len(averages)) / max_points * 20:.2f} / 20"
+                if averages and max_points > 0
+                else "Non disponible"
+            ),
+            "moyenne_sur_20_transformee": (
                 f"{_transform_score((sum(averages) / len(averages)) / max_points * 20, alpha, beta, gamma):.2f} / 20"
                 if averages and max_points > 0
                 else "Non disponible"

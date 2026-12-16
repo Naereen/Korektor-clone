@@ -89,6 +89,7 @@ class TestBilanPage:
         assert "korektor.bilan.score-transform" in content
         assert "persistScoreTransform()" in content
         assert "loadPersistedScoreTransform()" in content
+        assert "setScoreTransform(alpha, beta, gamma, true)" in content
         assert 'id="score-average-modal"' in content
         assert 'id="apply-score-average"' in content
         assert "function applyWantedAverageAndMaximum()" in content

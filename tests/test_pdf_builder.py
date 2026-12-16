@@ -81,7 +81,7 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
         r"""INSERT INTO corrections
            (copie_id, bareme_id, reponse_etudiant, note_llm, commentaire_llm,
             validee_par_prof, note_prof, commentaire_prof, crop_image_path, bounding_boxes)
-           VALUES (1, 1, 'x', 0, 'IA', 1, 1.5, 'Attention : si $n = 0$, alors $p + 1$ et $p \geq 0$.',
+           VALUES (1, 1, 'x', 0, 'IA', 1, 1.5, 'Attention : si $n = 0$, alors $p + 1$ et $\sum_{i=1}^{n-1} i = \frac{n(n-1)}{2}$.',
                    'cropped_questions/q1.png', ?)""",
         (json.dumps([{"bbox_2d": [100, 100, 500, 500], "label": "Bonne idée"}]),),
     )
@@ -122,10 +122,12 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
 
     assert result == str(tmp_path / "rapports_pdf" / "Copie_01.pdf")
     assert captured["nom"] == "Éloi" and captured["prenom"] == "Anaïs"
-    assert captured["note_globale"] == "15.33 / 20"
-    assert captured["moyenne_promotion"] == "12.00 / 20"
-    assert captured["note_sur_20"] == "15.33 / 20"
-    assert captured["moyenne_sur_20"] == "12.00 / 20"
+    assert captured["note_globale"] == "2.00 / 3"
+    assert captured["moyenne_promotion"] == "1.50 / 3"
+    assert captured["note_sur_20_brute"] == "13.33 / 20"
+    assert captured["note_sur_20_transformee"] == "15.33 / 20"
+    assert captured["moyenne_sur_20_brute"] == "10.00 / 20"
+    assert captured["moyenne_sur_20_transformee"] == "12.00 / 20"
     assert captured["questions"][0]["section_titles"] == ["Thème #strong[test]"]
     assert (
         "#underline[#emph[Nom]:]" in captured["questions"][0]["enonce"]
@@ -137,7 +139,7 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
     assert "int x = 1;" not in captured["questions"][0]["corrige"]
     assert (
         captured["questions"][0]["appreciation"]
-        == "Attention : si $n = 0$, alors $p + 1$ et $p >= 0$."
+        == "Attention : si $n = 0$, alors $p + 1$ et\n$sum_(i = 1)^(n - 1) i = frac(n lr((n - 1)), 2)$."
     )
     assert captured["questions"][0]["note"] == "1.5 / 2"
     assert captured["questions"][0]["crop_image_path"] == "question-1.png"
@@ -162,8 +164,8 @@ def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
         assert "Nom:" in text
         assert r"\underline" not in text
         assert "Attention" in text
-        assert "n = 0" in text
-        assert "p + 1" in text
+        assert "$" not in text
+        assert r"\sum" not in text
         assert "appréciation IA" in text
         assert "un point fort" in text
         assert "une piste d’amélioration" in text
