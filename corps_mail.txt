@@ -2,11 +2,16 @@ Bonjour {prenom} {nom},
 
 Voici ci-joint un rapport individualisé de correction, à propos de votre copie lors du dernier devoir d'informatique en MP2I ({pdf_name}).
 
+Si vous recevez ce mail sans en être le destinataire, veuillez me le signaler à lilian.besson@monbureaunumerique.fr et mp2i@besson.link ; puis de supprimer cette pièce-jointe et ce message. Merci !
+
+
 Ce rapport a été généré automatiquement par mon système de correction assistée par informatique. Il contient vos notes estimées et les appréciations pour chaque question, ainsi qu'une synthèse générale de la copie.
 
 Veuillez noter que ces notes sont des estimations et peuvent différer de l'évaluation finale du professeur. Le logiciel "Korektor" est encore en phase expérimentale et peut comporter des erreurs.
 Les rapport individuels notamment contiennent encore des erreurs de mise en page et de formatage, mais le contenu principal est déjà exploitable.
+
 J'espère améliorer tout cela au fil des prochaines semaines.
+
 
 Ce rapport est fourni à titre informatif et ne remplace pas l'évaluation finale du professeur.
 Je vous encourage vivement à consulter vos copies, les appréciations et les remarques que j'y ai ajoutées, et à discuter entre vous ou avec moi pour toute question ou clarification concernant vos résultats.
@@ -17,4 +22,4 @@ M. Besson
 
 PS : ce message a été envoyé automatiquement sur MonBureauNumerique, par un script, encore en statut expérimental.
 PS : ce logiciel "Korektor" est libre et open-source, vous pouvez le consulter et le modifier sur GitHub : https://github.com/Naereen/Korektor-clone/
-PS : tout bogue peut être signalé à l'adresse suivante : `mp2i@besson.link` ou sur GitHub : https://github.com/Naereen/Korektor-clone/issues/new
+PS : tout bogue peut être signalé à l'adresse suivante : mp2i@besson.link ou sur GitHub : https://github.com/Naereen/Korektor-clone/issues/new

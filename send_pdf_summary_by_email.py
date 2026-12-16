@@ -431,7 +431,7 @@ def main() -> None:
     if args.dry_run:
         for copy_id, recipient, msg, pdf_name in messages:
             msg_body_preview = str(msg.get_body('plain')).split('\n')[3][:50]  # Preview of the body
-            print(f"[DRY-RUN] id: {copy_id} | À: {recipient} | Sujet: {msg['Subject']} | PJ: {pdf_name} | Corps: {msg_body_preview}...")
+            print(f"[DRY-RUN] id: {copy_id} | À: {recipient} | Sujet: {msg['Subject']} | PJ: {pdf_name} | Corps: {msg_body_preview}")
         print(f"Vérification réussie pour {len(messages)} message(s).")
         return
 
@@ -440,6 +440,8 @@ def main() -> None:
         f"hôte={args.smtp_host} | port={smtp_port} | sécurité={security} | "
         f"utilisateur={args.smtp_user or '(aucun)'} | From={sender}"
     )
+    input("Appuyez sur [Entrée] pour continuer l'envoi d'emails...")
+
     server = connect_smtp(
         args.smtp_host,
         smtp_port,
@@ -451,10 +453,11 @@ def main() -> None:
     try:
         for idx, (copy_id, recipient, msg, _pdf_name) in enumerate(messages):
             try:
-                server.send_message(msg)
-                print(f"[OK] Envoyé à {recipient} (id: {copy_id:02d})")
+                print(f"[...] Envoi à {recipient} (id: {copy_id:02d})")
                 if args.delay > 0 and idx < len(messages) - 1:
                     time.sleep(args.delay)
+                server.send_message(msg)
+                print(f"[OK] Envoyé à {recipient} (id: {copy_id:02d})")
             except (TimeoutError, socket.gaierror, ssl.SSLError, smtplib.SMTPException, OSError) as error:
                 print(
                     f"Erreur lors de l'envoi SMTP — hôte={args.smtp_host}, "

@@ -30,7 +30,7 @@ MONBUREAUNUMERIQUE_PASSWORD := $(strip $(shell cat "$(HOME)/.monbureaunumerique_
 # Dernier devoir surveillé (DS) pour lequel les rapports sont générés
 # TODO: changer ici quand il faut !
 DERNIER_DS := DS-01-MP2I-13-nov-2026
-EMAIL_SUBJECT_DERNIER_DS := [MP2I] Rapport individualisé de correction pour le DS 1 du 13/11/2026 - expérimental.
+EMAIL_SUBJECT_DERNIER_DS := [MP2I] Rapport individualisé de correction automatisée, pour le DS 1 du 13/11/2026 - expérimental.
 
 
 .PHONY: help run test coverage compile check format format-check
