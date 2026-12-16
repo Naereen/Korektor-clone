@@ -5,8 +5,8 @@ Ce script envoie des rapports PDF individualisés aux étudiants via SMTP. Il li
 
 Le corps du message peut être personnalisé en utilisant un fichier texte avec des variables de substitution pour le prénom, le nom, l'email et le nom du PDF. Le script prend également en charge une option "dry-run" pour vérifier les fichiers et afficher les envois sans contacter le serveur SMTP.
 
->>> ./send_pdf_summary_by_email.py --help
-usage: send_pdf_summary_by_email.py [-h] --csv CSV --subject SUBJECT --body-file BODY_FILE [--smtp-host SMTP_HOST] [--smtp-port SMTP_PORT] [--smtp-user SMTP_USER] [--smtp-password SMTP_PASSWORD] [--sender SENDER] [--delay DELAY] [--dry-run]
+usage: send_pdf_summary_by_email.py [-h] [--csv CSV] [--subject SUBJECT] [--body-file BODY_FILE] [--smtp-host SMTP_HOST] [--smtp-port SMTP_PORT] [--smtp-user SMTP_USER] [--smtp-password SMTP_PASSWORD]
+                                    [--sender SENDER] [--security {ssl,starttls,none}] [--test-connection] [--delay DELAY] [--dry-run] [--pdf-dir PDF_DIR] [--pdf-pattern PDF_PATTERN]
 
 Envoie les rapports PDF individualisés aux étudiants via SMTP.
 
@@ -18,18 +18,28 @@ options:
                         Fichier texte du corps du message (variables: {prenom}, {nom}, {email}, {pdf_name})
   --smtp-host SMTP_HOST
   --smtp-port SMTP_PORT
+                        Port SMTP (déduit du mode de sécurité si non fourni)
   --smtp-user SMTP_USER
   --smtp-password SMTP_PASSWORD
   --sender SENDER
+  --security {ssl,starttls,none}
+                        Mode de sécurité SMTP : ssl = SSL/TLS implicite (SMTP_SSL, typ. 465) ; starttls = EHLO puis STARTTLS (typ. 587) ; none = connexion SMTP non chiffrée.
+  --test-connection     Teste uniquement la connexion SMTP, TLS et l'authentification, puis quitte.
   --delay DELAY         Pause en secondes entre deux envois
   --dry-run             Vérifie les fichiers et affiche les envois sans contacter le serveur SMTP
+  --pdf-dir PDF_DIR     Dossier contenant les PDF individualisés (par défaut: export_pdf du dossier du CSV)
+  --pdf-pattern PDF_PATTERN
+                        Nom des PDF, avec {copy_id} ou {copy_id:02d}
 """
 
 import argparse
 import csv
+import getpass
 import os
 import smtplib
+import socket
 import ssl
+import sys
 import time
 import unicodedata
 from email.message import EmailMessage
@@ -131,6 +141,8 @@ def read_student_rows(
         prenom = _csv_value(row, header, "prénom", "prenom")
         nom = _csv_value(row, header, "nom")
         recipient = _csv_value(row, header, "email", "adresse email", "courriel")
+        if "@" not in recipient:
+            recipient = ""
         explicit_pdf_path = _csv_value(
             row,
             header,
@@ -191,23 +203,117 @@ def build_message(
     return msg
 
 
+def connect_smtp(
+    host: str,
+    port: int,
+    security: str,
+    user: str,
+    password: str,
+    timeout: int = 30,
+) -> smtplib.SMTP:
+    """Ouvre une connexion SMTP et négocie le mode de sécurité demandé."""
+    security = security.lower()
+    if security not in {"ssl", "starttls", "none"}:
+        raise ValueError(f"Mode de sécurité SMTP invalide : {security}")
+
+    context = ssl.create_default_context()
+    try:
+        if security == "ssl":
+            server = smtplib.SMTP_SSL(host, port, context=context, timeout=timeout)
+            server.ehlo()
+        elif security == "starttls":
+            server = smtplib.SMTP(host, port, timeout=timeout)
+            server.ehlo()
+            server.starttls(context=context)
+            server.ehlo()
+        else:
+            server = smtplib.SMTP(host, port, timeout=timeout)
+            server.ehlo()
+
+        if user:
+            server.login(user, password)
+        return server
+    except smtplib.SMTPAuthenticationError as error:
+        print(
+            f"Erreur d'authentification SMTP — hôte={host}, port={port}, "
+            f"sécurité={security}, utilisateur={user or '(aucun)'} : {error}",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from error
+    except TimeoutError as error:
+        print(
+            f"Expiration du délai SMTP — hôte={host}, port={port}, "
+            f"sécurité={security} : {error}",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from error
+    except socket.gaierror as error:
+        print(
+            f"Erreur de résolution DNS SMTP — hôte={host}, port={port}, "
+            f"sécurité={security} : {error}",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from error
+    except ssl.SSLError as error:
+        print(
+            f"Erreur TLS/SSL SMTP — hôte={host}, port={port}, "
+            f"sécurité={security} : {error}",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from error
+    except smtplib.SMTPException as error:
+        print(
+            f"Erreur SMTP — hôte={host}, port={port}, "
+            f"sécurité={security} : {error}",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from error
+    except OSError as error:
+        print(
+            f"Erreur réseau SMTP — hôte={host}, port={port}, "
+            f"sécurité={security} : {error}",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from error
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Envoie les rapports PDF individualisés aux étudiants via SMTP."
     )
-    parser.add_argument("--csv", required=True, type=Path, help="Fichier CSV des étudiants")
-    parser.add_argument("--subject", required=True, help="Objet du courriel")
+    parser.add_argument("--csv", type=Path, help="Fichier CSV des étudiants")
+    parser.add_argument("--subject", help="Objet du courriel")
     parser.add_argument(
         "--body-file",
-        required=True,
         type=Path,
         help="Fichier texte du corps du message (variables: {prenom}, {nom}, {email}, {pdf_name})",
     )
     parser.add_argument("--smtp-host", default=os.getenv("SMTP_HOST", "mail.monbureaunumerique.fr"))
-    parser.add_argument("--smtp-port", type=int, default=int(os.getenv("SMTP_PORT", "465")))
+    parser.add_argument(
+        "--smtp-port",
+        type=int,
+        default=None,
+        help="Port SMTP (déduit du mode de sécurité si non fourni)",
+    )
     parser.add_argument("--smtp-user", default=os.getenv("SMTP_USER", ""))
     parser.add_argument("--smtp-password", default=os.getenv("SMTP_PASSWORD", ""))
     parser.add_argument("--sender", default=os.getenv("SMTP_SENDER", ""))
+    parser.add_argument(
+        "--security",
+        type=str.lower,
+        choices=("ssl", "starttls", "none"),
+        default=os.getenv("SMTP_SECURITY", "ssl").lower(),
+        help=(
+            "Mode de sécurité SMTP : ssl = SSL/TLS implicite (SMTP_SSL, "
+            "typ. 465) ; starttls = EHLO puis STARTTLS (typ. 587) ; "
+            "none = connexion SMTP non chiffrée."
+        ),
+    )
+    parser.add_argument(
+        "--test-connection",
+        action="store_true",
+        help="Teste uniquement la connexion SMTP, TLS et l'authentification, puis quitte.",
+    )
     parser.add_argument("--delay", type=float, default=1.0, help="Pause en secondes entre deux envois")
     parser.add_argument(
         "--dry-run",
@@ -226,11 +332,70 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    sender = args.sender or args.smtp_user
-    if not args.dry_run and (not args.smtp_user or not args.smtp_password or not sender):
-        raise SystemExit(
-            "Erreur : renseignez --smtp-user, --smtp-password et --sender (ou les variables d'environnement)."
+    security = str(args.security).lower()
+    if security not in {"ssl", "starttls", "none"}:
+        parser.error(
+            "--security doit être l'une des valeurs : ssl, starttls, none"
         )
+
+    if args.smtp_port is not None:
+        smtp_port = args.smtp_port
+    elif os.getenv("SMTP_PORT"):
+        try:
+            smtp_port = int(os.environ["SMTP_PORT"])
+        except ValueError:
+            parser.error("SMTP_PORT doit être un nombre entier.")
+    else:
+        smtp_port = 465 if security == "ssl" else 587
+
+    sender = args.sender or args.smtp_user
+    if not args.dry_run and args.smtp_user and not args.smtp_password:
+        args.smtp_password = getpass.getpass("Mot de passe SMTP : ")
+
+    if not args.dry_run and not args.test_connection:
+        if not args.smtp_user:
+            raise SystemExit(
+                "Erreur : renseignez --smtp-user et --sender "
+                "(ou les variables d'environnement SMTP correspondantes)."
+            )
+        if not sender:
+            raise SystemExit(
+                "Erreur : renseignez --sender ou --smtp-user "
+                "(ou les variables d'environnement correspondantes)."
+            )
+
+    if args.test_connection:
+        print(
+            "SMTP : "
+            f"hôte={args.smtp_host} | port={smtp_port} | sécurité={security} | "
+            f"utilisateur={args.smtp_user or '(aucun)'} | From={sender or '(non défini)'}"
+        )
+        server = connect_smtp(
+            args.smtp_host,
+            smtp_port,
+            security,
+            args.smtp_user,
+            args.smtp_password,
+            timeout=30,
+        )
+        try:
+            print(
+                "Connexion SMTP réussie : "
+                f"hôte={args.smtp_host}, port={smtp_port}, sécurité={security}"
+            )
+            return
+        finally:
+            try:
+                server.quit()
+            except (smtplib.SMTPException, OSError):
+                server.close()
+
+    if not args.csv:
+        parser.error("--csv est requis sauf en mode --test-connection.")
+    if not args.subject:
+        parser.error("--subject est requis sauf en mode --test-connection.")
+    if not args.body_file:
+        parser.error("--body-file est requis sauf en mode --test-connection.")
 
     body_template = args.body_file.read_text(encoding="utf-8")
     pdf_dir = args.pdf_dir
@@ -263,19 +428,38 @@ def main() -> None:
         print(f"Vérification réussie pour {len(messages)} message(s).")
         return
 
-    context = ssl.create_default_context()
-    print(f"Création de : smtplib.SMTP({args.smtp_host}, {args.smtp_port}, timeout=30) ...")
-    with smtplib.SMTP(args.smtp_host, args.smtp_port, timeout=30) as server:
-        server.ehlo()
-        server.starttls(context=context)
-        server.ehlo()
-        server.login(args.smtp_user, args.smtp_password)
-
+    print(
+        "SMTP : "
+        f"hôte={args.smtp_host} | port={smtp_port} | sécurité={security} | "
+        f"utilisateur={args.smtp_user or '(aucun)'} | From={sender}"
+    )
+    server = connect_smtp(
+        args.smtp_host,
+        smtp_port,
+        security,
+        args.smtp_user,
+        args.smtp_password,
+        timeout=30,
+    )
+    try:
         for idx, (copy_id, recipient, msg, _pdf_name) in enumerate(messages):
-            server.send_message(msg)
-            print(f"[OK] Envoyé à {recipient} (id: {copy_id:02d})")
-            if args.delay > 0 and idx < len(messages) - 1:
-                time.sleep(args.delay)
+            try:
+                server.send_message(msg)
+                print(f"[OK] Envoyé à {recipient} (id: {copy_id:02d})")
+                if args.delay > 0 and idx < len(messages) - 1:
+                    time.sleep(args.delay)
+            except (TimeoutError, socket.gaierror, ssl.SSLError, smtplib.SMTPException, OSError) as error:
+                print(
+                    f"Erreur lors de l'envoi SMTP — hôte={args.smtp_host}, "
+                    f"port={smtp_port}, sécurité={security} : {error}",
+                    file=sys.stderr,
+                )
+                raise SystemExit(1) from error
+    finally:
+        try:
+            server.quit()
+        except (smtplib.SMTPException, OSError):
+            server.close()
 
     print(f"Terminé : {len(messages)} courriel(s) envoyé(s).")
 

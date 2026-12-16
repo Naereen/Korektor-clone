@@ -25,7 +25,7 @@ SHELL=/usr/bin/env /bin/bash
 
 PYTHON := uv run python
 PYTEST := uv run pytest
-MONBUREAUNUMERIQUE_PASSWORD := $(strip $(shell cat "$(HOME)/.monbureaunumerique_passworkd.key" 2>/dev/null))
+MONBUREAUNUMERIQUE_PASSWORD := $(strip $(shell cat "$(HOME)/.monbureaunumerique_password.key" 2>/dev/null))
 
 # Dernier devoir surveillé (DS) pour lequel les rapports sont générés
 # TODO: changer ici quand il faut !
@@ -43,10 +43,10 @@ run: ## Lance l'application Flask
 	$(PYTHON) correct_ai/app.py
 
 dry_send_emails:
-	$(PYTHON) ./send_pdf_summary_by_email.py --dry-run --delay 10 --sender lilian.besson@monbureaunumerique.fr --smtp-password "$(MONBUREAUNUMERIQUE_PASSWORD)" --smtp-user lilian.besson@monbureaunumerique.fr --smtp-port 587 --smtp-host mail.monbureaunumerique.fr --csv ./$(DERNIER_DS)/liste-etudiants.csv --subject "$(EMAIL_SUBJECT_DERNIER_DS)" --body-file ./corps_mail.txt --pdf-pattern "Rapport_court_copie_{copy_id:02d}.pdf" --pdf-dir ./$(DERNIER_DS)/exports_pdf/
+	$(PYTHON) ./send_pdf_summary_by_email.py --dry-run --delay 1 --sender lilian.besson@monbureaunumerique.fr --smtp-password "$(MONBUREAUNUMERIQUE_PASSWORD)" --smtp-user lilian.besson@monbureaunumerique.fr --smtp-port 587 --smtp-host mail.monbureaunumerique.fr --csv ./$(DERNIER_DS)/liste-etudiants.csv --subject "$(EMAIL_SUBJECT_DERNIER_DS)" --body-file ./corps_mail.txt --pdf-pattern "Rapport_court_copie_{copy_id:02d}.pdf" --pdf-dir ./$(DERNIER_DS)/exports_pdf/
 
 send_emails:
-	$(PYTHON) ./send_pdf_summary_by_email.py --delay 10 --sender lilian.besson@monbureaunumerique.fr --smtp-password "$(MONBUREAUNUMERIQUE_PASSWORD)" --smtp-user lilian.besson@monbureaunumerique.fr --smtp-port 587 --smtp-host mail.monbureaunumerique.fr --csv ./$(DERNIER_DS)/liste-etudiants.csv --subject "$(EMAIL_SUBJECT_DERNIER_DS)" --body-file ./corps_mail.txt --pdf-pattern "Rapport_court_copie_{copy_id:02d}.pdf" --pdf-dir ./$(DERNIER_DS)/exports_pdf/
+	$(PYTHON) ./send_pdf_summary_by_email.py --delay 1 --sender lilian.besson@monbureaunumerique.fr --smtp-password "$(MONBUREAUNUMERIQUE_PASSWORD)" --smtp-user lilian.besson@monbureaunumerique.fr --smtp-port 587 --smtp-host mail.monbureaunumerique.fr --csv ./$(DERNIER_DS)/liste-etudiants.csv --subject "$(EMAIL_SUBJECT_DERNIER_DS)" --body-file ./corps_mail.txt --pdf-pattern "Rapport_court_copie_{copy_id:02d}.pdf" --pdf-dir ./$(DERNIER_DS)/exports_pdf/
 
 test: ## Lance tous les tests
 	$(PYTEST) tests

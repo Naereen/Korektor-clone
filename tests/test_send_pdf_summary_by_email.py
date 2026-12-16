@@ -1,6 +1,10 @@
 import csv
+from unittest.mock import MagicMock, patch
 
-from send_pdf_summary_by_email import read_student_rows
+import pytest
+import smtplib
+
+from send_pdf_summary_by_email import connect_smtp, read_student_rows
 
 
 def test_read_student_rows_detects_header_and_exports_pdf(tmp_path):
@@ -53,3 +57,69 @@ def test_read_student_rows_accepts_semicolon_csv_and_explicit_pdf(tmp_path):
         1,
     )
     assert pdf_path is not None
+
+
+@pytest.mark.parametrize(
+    ("security", "ssl_expected"),
+    [
+        ("ssl", True),
+        ("starttls", False),
+        ("none", False),
+    ],
+)
+def test_connect_smtp_modes(security, ssl_expected):
+    server = MagicMock()
+    smtp_ssl = patch(
+        "send_pdf_summary_by_email.smtplib.SMTP_SSL",
+        return_value=server,
+    )
+    smtp_plain = patch(
+        "send_pdf_summary_by_email.smtplib.SMTP",
+        return_value=server,
+    )
+
+    with smtp_ssl as smtp_ssl_class, smtp_plain as smtp_plain_class:
+        result = connect_smtp(
+            "smtp.example.test",
+            465 if security == "ssl" else 587,
+            security,
+            "user@example.test",
+            "secret",
+        )
+
+    assert result is server
+    if ssl_expected:
+        smtp_ssl_class.assert_called_once()
+        smtp_plain_class.assert_not_called()
+        server.ehlo.assert_called_once()
+    elif security == "starttls":
+        smtp_plain_class.assert_called_once()
+        assert server.ehlo.call_count == 2
+        server.starttls.assert_called_once()
+    else:
+        smtp_plain_class.assert_called_once()
+        server.ehlo.assert_called_once()
+        server.starttls.assert_not_called()
+    server.login.assert_called_once_with("user@example.test", "secret")
+
+
+def test_connect_smtp_authentication_error_has_no_password(capsys):
+    with patch(
+        "send_pdf_summary_by_email.smtplib.SMTP_SSL",
+        side_effect=smtplib.SMTPAuthenticationError(535, b"Invalid credentials"),
+    ):
+        with pytest.raises(SystemExit) as raised:
+            connect_smtp(
+                "smtp.example.test",
+                465,
+                "ssl",
+                "user@example.test",
+                "mot-de-passe-secret",
+            )
+
+    assert raised.value.code == 1
+    diagnostic = capsys.readouterr().err
+    assert "smtp.example.test" in diagnostic
+    assert "port=465" in diagnostic
+    assert "sécurité=ssl" in diagnostic
+    assert "mot-de-passe-secret" not in diagnostic
