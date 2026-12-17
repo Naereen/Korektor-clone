@@ -137,7 +137,13 @@ def _transform_score(score: Any, alpha: float, beta: float, gamma: float) -> flo
     return max(0.0, min(20.0, transformed))
 
 
-def _markdown_to_typst(content: str, *, allow_raw_typst: bool = True) -> str:
+def _markdown_to_typst(
+    content: str,
+    *,
+    allow_raw_typst: bool = True,
+    project_dir: Path | None = None,
+    work_dir: Path | None = None,
+) -> str:
     """Convert Markdown and embedded LaTeX fragments to Typst markup with Pandoc."""
     try:
         result = subprocess.run(
@@ -179,7 +185,38 @@ def _markdown_to_typst(content: str, *, allow_raw_typst: bool = True) -> str:
             expression = re.sub(rf"\b{re.escape(operator)}\b", symbol, expression)
         return f"${expression}$"
 
-    return inline_math.sub(normalize_math, converted)
+    converted = inline_math.sub(normalize_math, converted)
+
+    # Pandoc may serialize emphasis immediately followed by parentheses as
+    # "#emph[header](s)". In Typst, the parentheses then become a call on the
+    # rendered content. Insert a space so "(s)" remains literal prose.
+    converted = re.sub(
+        r"(#(?:emph|strong|underline)\[[^\]]*\])(\()",
+        r"\1 \2",
+        converted,
+    )
+
+    if project_dir is not None and work_dir is not None:
+        def copy_markdown_image(match: re.Match[str]) -> str:
+            filename = match.group(1)
+            suffix = match.group(2)
+            try:
+                source = (project_dir / filename).resolve()
+                if not source.is_relative_to(project_dir) or not source.is_file():
+                    return ""
+                destination = work_dir / source.name
+                shutil.copyfile(source, destination)
+            except (OSError, RuntimeError, ValueError):
+                return ""
+            return f'#image("{source.name}"{suffix})'
+
+        converted = re.sub(
+            r'#image\("([^"]+)"((?:,\s*[^)]*)?)\)',
+            copy_markdown_image,
+            converted,
+        )
+
+    return converted
 
 
 def _image_path(project_dir: Path, crop_path: str | None, work_dir: Path, index: int) -> str:
@@ -444,17 +481,34 @@ def generate_student_pdf(
                 {
                     "titre": _report_text(row["question"]),
                     "section_titles": [
-                        _markdown_to_typst(_report_text(title))
+                        _markdown_to_typst(
+                            _report_text(title),
+                            project_dir=project_dir,
+                            work_dir=work_dir,
+                        )
                         for title in (
                             subject_titles.get(row["question"])
                             or answer_titles.get(row["question"])
                             or []
                         )
                     ],
-                    "enonce": _markdown_to_typst(_report_text(statement)),
-                    "corrige": _markdown_to_typst(_report_text(answer)),
+                    "enonce": _markdown_to_typst(
+                        _report_text(statement),
+                        project_dir=project_dir,
+                        work_dir=work_dir,
+                    ),
+                    "corrige": _markdown_to_typst(
+                        _report_text(answer),
+                        project_dir=project_dir,
+                        work_dir=work_dir,
+                    ),
                     "appreciation": (
-                        _markdown_to_typst(_report_text(comment), allow_raw_typst=False)
+                        _markdown_to_typst(
+                            _report_text(comment),
+                            allow_raw_typst=False,
+                            project_dir=project_dir,
+                            work_dir=work_dir,
+                        )
                         if comment
                         else "Aucune appréciation."
                     ),
@@ -530,6 +584,8 @@ def generate_student_pdf(
             "appreciation_generale": _markdown_to_typst(
                 general_appreciation,
                 allow_raw_typst=False,
+                project_dir=project_dir,
+                work_dir=work_dir,
             ),
             "appreciation_generale_markdown": _report_text(general_appreciation),
             "questions": questions,

@@ -14,6 +14,7 @@ from correct_ai.database import get_db, init_db
 from correct_ai.pdf_builder import (
     TEMPLATE_PATH,
     _SUBJECT_MARKER,
+    _markdown_to_typst,
     _section_titles,
     _image_path,
     generate_student_pdf,
@@ -35,6 +36,30 @@ def test_section_titles_follow_the_next_real_question():
         "Q5": ["Ex.1 : Cours"],
         "Q7": ["Ex.2 : Primalité"],
     }
+
+
+def test_markdown_typst_stops_emphasis_from_becoming_a_function_call():
+    converted = _markdown_to_typst("La bibliothèque *header*(s) est requise.")
+
+    assert "#emph[header](s)" not in converted
+    assert "#emph[header] (s)" in converted
+
+
+def test_markdown_typst_copies_local_image_into_report_workdir(tmp_path):
+    project_dir = tmp_path / "project"
+    work_dir = tmp_path / "work"
+    project_dir.mkdir()
+    work_dir.mkdir()
+    Image.new("RGB", (20, 20), "white").save(project_dir / "figure.png")
+
+    converted = _markdown_to_typst(
+        "![Figure](figure.png)",
+        project_dir=project_dir,
+        work_dir=work_dir,
+    )
+
+    assert '#image("figure.png"' in converted
+    assert (work_dir / "figure.png").is_file()
 
 
 def test_generate_student_pdf_with_unicode_and_crop(tmp_path, monkeypatch):
