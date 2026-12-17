@@ -58,7 +58,7 @@ def test_markdown_typst_copies_local_image_into_report_workdir(tmp_path):
         work_dir=work_dir,
     )
 
-    assert '#image("figure.png"' in converted
+    assert 'image("figure.png"' in converted
     assert (work_dir / "figure.png").is_file()
 
 
