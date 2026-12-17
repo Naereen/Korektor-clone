@@ -191,27 +191,28 @@ def _markdown_to_typst(
     # "#emph[header](s)". In Typst, the parentheses then become a call on the
     # rendered content. Insert a space so "(s)" remains literal prose.
     converted = re.sub(
-        r"(#(?:emph|strong|underline)\[[^\]]*\])(\()",
+        r"(#(?:emph|strong|underline)\[[^\]]*\]);?(\()",
         r"\1 \2",
         converted,
     )
 
     if project_dir is not None and work_dir is not None:
         def copy_markdown_image(match: re.Match[str]) -> str:
-            filename = match.group(1)
-            suffix = match.group(2)
+            prefix = match.group(1)
+            filename = match.group(2)
+            suffix = match.group(3)
             try:
                 source = (project_dir / filename).resolve()
-                if not source.is_relative_to(project_dir) or not source.is_file():
+                if not source.is_relative_to(project_dir.resolve()) or not source.is_file():
                     return ""
                 destination = work_dir / source.name
                 shutil.copyfile(source, destination)
             except (OSError, RuntimeError, ValueError):
                 return ""
-            return f'#image("{source.name}"{suffix})'
+            return f'{prefix}image("{source.name}"{suffix})'
 
         converted = re.sub(
-            r'#image\("([^"]+)"((?:,\s*[^)]*)?)\)',
+            r'(#?)\bimage\("([^"]+)"((?:,\s*[^)]*)?)\)',
             copy_markdown_image,
             converted,
         )
