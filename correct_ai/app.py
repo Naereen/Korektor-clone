@@ -1901,6 +1901,10 @@ def _batch_preflight(job_type, start, end, force, copy_ids=None):
     already_corrected = 0
     partially_corrected = 0
     not_corrected = 0
+    already_corrected_ids = []
+    partially_corrected_ids = []
+    not_corrected_ids = []
+    zero_score_ids = []
     overwrite_ids = []
     skipped_ids = []
     preserved_ids = []
@@ -1922,18 +1926,41 @@ def _batch_preflight(job_type, start, end, force, copy_ids=None):
                     ).fetchone()[0]
                     if count <= 0:
                         not_corrected += 1
+                        not_corrected_ids.append(copy_id)
                     elif count >= bareme_count:
                         already_corrected += 1
+                        already_corrected_ids.append(copy_id)
+                        score_row = conn.execute(
+                            """
+                            SELECT COALESCE(
+                                SUM(
+                                    CASE
+                                        WHEN validee_par_prof = 1 THEN COALESCE(note_prof, 0)
+                                        ELSE COALESCE(note_llm, 0)
+                                    END
+                                ),
+                                0
+                            ) AS total
+                            FROM corrections
+                            WHERE copie_id = ?
+                            """,
+                            [copy_id],
+                        ).fetchone()
+                        if score_row is not None and abs(float(score_row["total"])) < 1e-9:
+                            zero_score_ids.append(copy_id)
                         if force:
                             overwrite_ids.append(copy_id)
                         else:
                             skipped_ids.append(copy_id)
                     else:
                         partially_corrected += 1
+                        partially_corrected_ids.append(copy_id)
                         if force:
                             overwrite_ids.append(copy_id)
             elif normalized_type == "correction":
                 not_corrected = len(range_ids)
+                not_corrected_ids = list(range_ids)
+                not_corrected_ids = list(range_ids)
         elif normalized_type == "correction":
             not_corrected = len(range_ids)
     finally:
@@ -2022,6 +2049,10 @@ def _batch_preflight(job_type, start, end, force, copy_ids=None):
             "already_corrected": already_corrected,
             "partially_corrected": partially_corrected,
             "not_corrected": not_corrected,
+            "already_corrected_copy_ids": already_corrected_ids,
+            "partially_corrected_copy_ids": partially_corrected_ids,
+            "not_corrected_copy_ids": not_corrected_ids,
+            "zero_score_copy_ids": zero_score_ids,
             "would_be_overwritten": len(overwrite_ids),
             "would_be_skipped": len(skipped_ids),
             "overwrite_copy_ids": overwrite_ids,
@@ -3450,8 +3481,8 @@ def handle_extraction(copie_id):
     else:
         if os.path.exists(file_path):
             with open(file_path, "r", encoding="utf-8") as f:
-                return jsonify({"content": f.read()})
-        return jsonify({"content": ""})
+                return jsonify({"content": f.read(), "extracted": True})
+        return jsonify({"content": "", "extracted": False})
 
 
 @app.route("/api/correction/<copie_id>", methods=["GET", "POST"])
@@ -4491,6 +4522,7 @@ def get_ocr_pages(copie_id):
         else None
     )
     pages = {}
+    empty_pages = []
 
     if os.path.exists(copy_dir):
         for f in os.listdir(copy_dir):
@@ -4501,7 +4533,13 @@ def get_ocr_pages(copie_id):
                     # Normalize to integer for sorting, but keep original string
                     file_path = os.path.join(copy_dir, f)
                     with open(file_path, "r", encoding="utf-8") as fp:
-                        pages[page_num] = fp.read()
+                        content = fp.read()
+                        pages[page_num] = content
+                        if not content.strip():
+                            try:
+                                empty_pages.append(int(page_num))
+                            except (TypeError, ValueError):
+                                pass
                 except Exception as e:
                     print(f"Error reading page file {f}: {e}")
 
@@ -4518,7 +4556,14 @@ def get_ocr_pages(copie_id):
         except:
             pass
 
-    return jsonify({"pages": pages, "total_pages": total_pages, "built_at": built_at})
+    return jsonify(
+        {
+            "pages": pages,
+            "empty_pages": sorted(set(empty_pages)),
+            "total_pages": total_pages,
+            "built_at": built_at,
+        }
+    )
 
 
 @app.route("/api/ocr/content/<copie_id>/<page_num>", methods=["GET", "POST"])
@@ -4544,8 +4589,8 @@ def handle_ocr_page_content(copie_id, page_num):
     else:
         if os.path.exists(file_path):
             with open(file_path, "r", encoding="utf-8") as f:
-                return jsonify({"content": f.read()})
-        return jsonify({"content": ""})
+                return jsonify({"content": f.read(), "extracted": True})
+        return jsonify({"content": "", "extracted": False})
 
 
 @app.route("/api/ocr/rebuild_extraction/<copie_id>", methods=["POST"])
@@ -4608,7 +4653,12 @@ def ocr_page():
 @app.route("/correction")
 def correction_page():
     """Render the automatic correction batch page."""
-    return render_template("correction.html", active_page="correction")
+    project_dir = os.path.abspath(os.path.realpath(config.project_dir))
+    return render_template(
+        "correction.html",
+        active_page="correction",
+        copy_choices=_copy_author_choices(project_dir),
+    )
 
 
 @app.route("/bilan")

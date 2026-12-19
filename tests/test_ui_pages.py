@@ -58,6 +58,10 @@ class TestOcrPage:
         assert "Erreurs bloquantes" in content
         assert "Dernière sauvegarde" in content
         assert "runPreflight()" in content
+        assert 'id="granular-control"' in content
+        assert 'id="granular-selection"' in content
+        assert 'id="toggle-all-copies"' in content
+        assert "/api/ocr/copy-choices" in content
         assert "btn-launch-preflight" in content
         assert 'id="granular-control"' in content
         assert 'id="granular-selection"' in content
@@ -101,6 +105,8 @@ class TestVerifyOcrPage:
         content = client.get("/verify_ocr").get_data(as_text=True)
         assert 'id="ocr-built-at"' in content
         assert "showOcrBuiltAt(data.built_at);" in content
+        assert ".page-btn.empty-extraction" in content
+        assert "emptyPages = new Set" in content
 
     def test_markdown_editor_uses_codemirror(self, client):
         """Ensure OCR text editing uses CodeMirror in Markdown mode."""
@@ -171,6 +177,8 @@ class TestCorrectionPage:
     def test_page_has_preflight_modal_and_recalculation(self, client):
         content = client.get("/correction").get_data(as_text=True)
         assert 'id="preflight-modal"' in content
+        assert 'id="copies-to-process-label"' in content
+        assert "updateCopiesToProcessCount()" in content
         assert "/api/batch/preflight" in content
         assert "Avertissements" in content
         assert "Erreurs bloquantes" in content

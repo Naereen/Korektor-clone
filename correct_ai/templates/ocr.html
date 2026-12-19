@@ -30,7 +30,7 @@
                 </div>
                 <div id="granular-selection" class="mb-3" hidden>
                     <div class="d-flex justify-content-between align-items-center mb-2">
-                        <label class="form-label fw-bold small mb-0">Copies à traiter</label>
+                        <label id="copies-to-process-label" class="form-label fw-bold small mb-0">Copies à traiter : 0</label>
                         <button type="button" id="toggle-all-copies" class="btn btn-sm btn-outline-secondary" onclick="toggleAllCopies()">
                             Décocher toutes les cases
                         </button>
@@ -141,6 +141,12 @@ function getSelectedCopyIds() {
     ).filter(Number.isFinite);
 }
 
+function updateCopiesToProcessCount() {
+    const total = document.querySelectorAll('.granular-copy:checked').length;
+    const label = document.getElementById('copies-to-process-label');
+    if (label) label.innerText = `Copies à traiter : ${total}`;
+}
+
 function toggleAllCopies() {
     const copies = Array.from(document.querySelectorAll('.granular-copy'));
     const shouldCheck = copies.some(input => !input.checked);
@@ -149,6 +155,7 @@ function toggleAllCopies() {
     });
     document.getElementById('toggle-all-copies').innerText =
         shouldCheck ? 'Décocher toutes les cases' : 'Cocher toutes les cases';
+    updateCopiesToProcessCount();
     if (document.getElementById('preflight-modal').classList.contains('show')) runPreflight();
 }
 
@@ -156,6 +163,7 @@ function updateGranularControl() {
     const enabled = isGranularControlEnabled();
     document.getElementById('range-selection').hidden = enabled;
     document.getElementById('granular-selection').hidden = !enabled;
+    updateCopiesToProcessCount();
     if (document.getElementById('preflight-modal').classList.contains('show')) runPreflight();
 }
 
@@ -180,6 +188,7 @@ async function loadCopyChoices() {
             </div>
         `).join('');
         attachGranularCopyListeners();
+        updateCopiesToProcessCount();
     } catch (error) {
         container.innerHTML =
             '<div class="small text-danger">Impossible de charger les copies.</div>';
@@ -466,11 +475,13 @@ function attachGranularCopyListeners() {
             const allChecked = copies.every(copy => copy.checked);
             document.getElementById('toggle-all-copies').innerText =
                 allChecked ? 'Décocher toutes les cases' : 'Cocher toutes les cases';
+            updateCopiesToProcessCount();
             if (document.getElementById('preflight-modal').classList.contains('show')) runPreflight();
         });
     });
 }
 attachGranularCopyListeners();
+updateCopiesToProcessCount();
 loadCopyChoices();
 
 // Reprendre le polling si un job tourne déjà

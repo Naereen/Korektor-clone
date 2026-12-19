@@ -64,6 +64,7 @@
     .page-btn:hover { background: #e9ecef; }
     .page-btn.active { background: #4f46e5; color: white; border-color: #4f46e5; }
     .page-btn.has-content { font-weight: bold; }
+    .page-btn.empty-extraction { text-decoration: line-through; }
     .page-btn.unsaved { border-color: #ffc107; background: #fff3cd; }
     .editor-panel .CodeMirror {
         flex: 1;
@@ -211,6 +212,7 @@ let pagesData = {};
 let originalPagesData = {};
 let hasUnsavedChanges = false;
 let totalPages = 0;
+let emptyPages = new Set();
 let isPreviewMode = false;
 let pendingAction = null;  // {type: 'copy'|'page'|'leave', target: ...}
 let afterSaveCallback = null;
@@ -375,6 +377,7 @@ async function doSwitchCopy(copyId) {
         pagesData = {...data.pages};
         originalPagesData = {...data.pages};
         totalPages = data.total_pages || Object.keys(pagesData).length;
+        emptyPages = new Set((data.empty_pages || []).map(pageNum => String(pageNum)));
         populatePageSelector();
         const firstPage = Object.keys(pagesData).sort((a, b) => a - b)[0] || "1";
         if (firstPage) await loadPage(firstPage);
@@ -417,7 +420,7 @@ async function doSwitchPage(pageNum) {
         editor.setValue(content);
         pagesData[pageNum] = content;
         originalPagesData[pageNum] = content;
-        updatePageButton(pageNum, !!content, false);
+        updatePageButton(pageNum, !!content, false, data.extracted === true);
         if (isPreviewMode) togglePreview();
         setSaveStatus("Prêt", "secondary");
     } catch(e) { console.error(e); setSaveStatus("Erreur", "danger"); }
@@ -440,8 +443,11 @@ function populatePageSelector() {
     for (let i = 1; i <= totalPages; i++) {
         const pageNum = i.toString();
         const hasContent = pagesData[pageNum] !== undefined && pagesData[pageNum].length > 0;
+        const isEmptyExtraction = emptyPages.has(pageNum);
         const btn = document.createElement('button');
-        btn.className = `page-btn ${hasContent ? 'has-content' : ''} ${i <= 1 ? 'active' : ''}`;
+        btn.className =
+            `page-btn ${hasContent ? 'has-content' : ''} ` +
+            `${isEmptyExtraction ? 'empty-extraction' : ''} ${i <= 1 ? 'active' : ''}`;
         if (i <= 1) { btn.classList.add('active'); }
         btn.innerText = `Page ${i}/${totalPages}`;
         btn.dataset.page = pageNum;
@@ -450,11 +456,19 @@ function populatePageSelector() {
     }
 }
 
-function updatePageButton(pageNum, hasContent, isDirty) {
+function updatePageButton(pageNum, hasContent, isDirty, extracted = true) {
     const btn = document.querySelector(`.page-btn[data-page="${pageNum}"]`);
     if (!btn) return;
     btn.classList.toggle('has-content', hasContent);
     btn.classList.toggle('unsaved', isDirty);
+    if (extracted && !hasContent) {
+        emptyPages.add(String(pageNum));
+    } else if (hasContent) {
+        emptyPages.delete(String(pageNum));
+    } else if (!extracted) {
+        emptyPages.delete(String(pageNum));
+    }
+    btn.classList.toggle('empty-extraction', emptyPages.has(String(pageNum)));
 }
 
 // === Save ===
@@ -473,7 +487,7 @@ async function saveCurrentPage() {
         originalPagesData[currentPage] = content;
         hasUnsavedChanges = false;
         markDirty(false);
-        updatePageButton(currentPage, !!content, false);
+        updatePageButton(currentPage, !!content, false, true);
         setSaveStatus("Enregistré !", "success");
         setTimeout(() => setSaveStatus("Prêt", "secondary"), 2000);
         return true;

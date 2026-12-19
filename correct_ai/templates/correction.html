@@ -10,7 +10,7 @@
             <div class="card-body">
                 <p class="text-muted small">Correction incrémentale : chaque copie est corrigée avec le contexte des copies précédentes.</p>
 
-                <div class="mb-3">
+                <div class="mb-3" id="range-selection">
                     <label class="form-label fw-bold small">Plage de copies</label>
                     <div class="row g-2">
                         <div class="col">
@@ -19,6 +19,47 @@
                         <div class="col">
                             <input type="number" id="range-end" class="form-control form-control-sm" placeholder="Fin" min="1">
                         </div>
+                    </div>
+                </div>
+
+                <div class="d-grid gap-2 mb-3">
+                    <button type="button" id="btn-select-partial" class="btn btn-sm" style="background:#b45309;color:white;" disabled
+                        onclick="selectQuickActionCopies('partial')">
+                        Recorriger les copies détectées comme partiellement corrigées (0 copie)
+                    </button>
+                    <button type="button" id="btn-select-not-corrected" class="btn btn-sm btn-outline-warning" disabled
+                        onclick="selectQuickActionCopies('not_corrected')">
+                        Recorriger les copies détectées comme non corrigées (0 copie)
+                    </button>
+                    <button type="button" id="btn-select-zero" class="btn btn-sm btn-outline-danger" disabled
+                        onclick="selectQuickActionCopies('zero')">
+                        Recorriger les copies corrigées mais ayant reçu la note de 0/20 (0 copie)
+                    </button>
+                </div>
+
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" id="granular-control">
+                    <label class="form-check-label small" for="granular-control">
+                        Contrôle granulaire ?
+                    </label>
+                </div>
+                <div id="granular-selection" class="mb-3" hidden>
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <label id="copies-to-process-label" class="form-label fw-bold small mb-0">Copies à traiter : 0</label>
+                        <button type="button" id="toggle-all-copies" class="btn btn-sm btn-outline-secondary" onclick="toggleAllCopies()">
+                            Décocher toutes les cases
+                        </button>
+                    </div>
+                    <div id="copy-choices-list" class="border rounded p-2" style="max-height: 240px; overflow-y: auto;">
+                        {% for choice in copy_choices %}
+                        <div class="form-check">
+                            <input class="form-check-input granular-copy" type="checkbox"
+                                id="copy-choice-{{ choice.copy_id }}" value="{{ choice.copy_id }}" checked>
+                            <label class="form-check-label small" for="copy-choice-{{ choice.copy_id }}">
+                                {{ choice.label }}
+                            </label>
+                        </div>
+                        {% endfor %}
                     </div>
                 </div>
 
@@ -115,6 +156,161 @@ const rangeEnd = document.getElementById('range-end');
 const usePreviousCorrections = document.getElementById('use-previous-corrections');
 const previousCorrectionsMax = document.getElementById('previous-corrections-max');
 let preflightData = null;
+let quickActionCopyIds = {
+    partial: [],
+    not_corrected: [],
+    zero: [],
+};
+
+function isGranularControlEnabled() {
+    return document.getElementById('granular-control').checked;
+}
+
+function getSelectedCopyIds() {
+    if (!isGranularControlEnabled()) return null;
+    return Array.from(document.querySelectorAll('.granular-copy:checked'), input =>
+        Number.parseInt(input.value, 10)
+    ).filter(Number.isFinite);
+}
+
+function updateCopiesToProcessCount() {
+    const total = document.querySelectorAll('.granular-copy:checked').length;
+    const label = document.getElementById('copies-to-process-label');
+    if (label) label.innerText = `Copies à traiter : ${total}`;
+}
+
+function setQuickActionCopyIds(category, copyIds) {
+    quickActionCopyIds[category] = Array.isArray(copyIds)
+        ? copyIds.map(Number).filter(Number.isFinite)
+        : [];
+}
+
+function updateQuickActionButtons(summary) {
+    if (!summary) return;
+    setQuickActionCopyIds(
+        'partial',
+        summary.partially_corrected_copy_ids || [],
+    );
+    setQuickActionCopyIds(
+        'not_corrected',
+        summary.not_corrected_copy_ids || [],
+    );
+    setQuickActionCopyIds(
+        'zero',
+        summary.zero_score_copy_ids || [],
+    );
+
+    const labels = [
+        ['btn-select-partial', 'partial', 'Recorriger les copies détectées comme partiellement corrigées'],
+        ['btn-select-not-corrected', 'not_corrected', 'Recorriger les copies détectées comme non corrigées'],
+        ['btn-select-zero', 'zero', 'Recorriger les copies corrigées mais ayant reçu la note de 0/20'],
+    ];
+    labels.forEach(([buttonId, category, label]) => {
+        const button = document.getElementById(buttonId);
+        const count = quickActionCopyIds[category].length;
+        button.disabled = count === 0;
+        button.innerText =
+            `${label} (${count} ${count <= 1 ? 'copie' : 'copies'})`;
+    });
+}
+
+function selectQuickActionCopies(category) {
+    const copyIds = quickActionCopyIds[category] || [];
+    if (!copyIds.length) return;
+
+    const granularControl = document.getElementById('granular-control');
+    const wasGranularOpen = granularControl.checked;
+    granularControl.checked = true;
+    updateGranularControl();
+
+    const copies = Array.from(document.querySelectorAll('.granular-copy'));
+    if (!wasGranularOpen) {
+        copies.forEach(input => {
+            input.checked = false;
+        });
+    }
+    copyIds.forEach(copyId => {
+        const input = document.querySelector(
+            `.granular-copy[value="${copyId}"]`,
+        );
+        if (input) input.checked = true;
+    });
+
+    const allChecked = copies.every(input => input.checked);
+    document.getElementById('toggle-all-copies').innerText =
+        allChecked ? 'Décocher toutes les cases' : 'Cocher toutes les cases';
+    updateCopiesToProcessCount();
+    updateCopiesToProcessCount();
+    if (document.getElementById('preflight-modal').classList.contains('show')) runPreflight();
+}
+
+async function loadQuickActionCounts() {
+    try {
+        const response = await fetch('/api/batch/preflight', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({
+                type: 'correction',
+                start: 1,
+                end: null,
+                force: false,
+                max_count: getPreviousCorrectionsMax(),
+            }),
+        });
+        const data = await response.json();
+        updateQuickActionButtons(data.summary);
+    } catch (error) {
+        console.error('Impossible de charger les actions de recorrection', error);
+    }
+}
+
+function toggleAllCopies() {
+    const copies = Array.from(document.querySelectorAll('.granular-copy'));
+    const shouldCheck = copies.some(input => !input.checked);
+    copies.forEach(input => {
+        input.checked = shouldCheck;
+    });
+    document.getElementById('toggle-all-copies').innerText =
+        shouldCheck ? 'Décocher toutes les cases' : 'Cocher toutes les cases';
+    updateCopiesToProcessCount();
+    if (document.getElementById('preflight-modal').classList.contains('show')) runPreflight();
+}
+
+function updateGranularControl() {
+    const enabled = isGranularControlEnabled();
+    document.getElementById('range-selection').hidden = enabled;
+    document.getElementById('granular-selection').hidden = !enabled;
+    updateCopiesToProcessCount();
+    if (document.getElementById('preflight-modal').classList.contains('show')) runPreflight();
+}
+
+async function loadCopyChoices() {
+    const container = document.getElementById('copy-choices-list');
+    try {
+        const response = await fetch('/api/ocr/copy-choices');
+        if (!response.ok) throw new Error('Impossible de charger les copies');
+        const choices = await response.json();
+        if (!Array.isArray(choices) || choices.length === 0) {
+            container.innerHTML = '<div class="small text-muted">Aucune copie disponible.</div>';
+            return;
+        }
+        container.innerHTML = choices.map(choice => `
+            <div class="form-check">
+                <input class="form-check-input granular-copy" type="checkbox"
+                    id="copy-choice-${choice.copy_id}" value="${choice.copy_id}" checked>
+                <label class="form-check-label small" for="copy-choice-${choice.copy_id}">
+                    ${escapeHtml(choice.label)}
+                </label>
+            </div>
+        `).join('');
+        attachGranularCopyListeners();
+        updateCopiesToProcessCount();
+    } catch (error) {
+        container.innerHTML =
+            '<div class="small text-danger">Impossible de charger les copies.</div>';
+        console.error(error);
+    }
+}
 
 function getPreviousCorrectionsMax() {
     if (!usePreviousCorrections.checked) return 0;
@@ -150,6 +346,7 @@ function updateLaunchState() {
 }
 function renderPreflight(data) {
     preflightData = data;
+    updateQuickActionButtons(data.summary);
     const s = data.summary || {}, p = data.provider || {};
     const blocks = data.blocks || [], warnings = data.warnings || [];
     const ready = [
@@ -197,6 +394,7 @@ function renderPreflight(data) {
 }
 async function runPreflight() {
     const start = Number.parseInt(rangeStart.value, 10), end = Number.parseInt(rangeEnd.value, 10);
+    const selectedCopyIds = getSelectedCopyIds();
     document.getElementById('preflight-content').innerHTML =
         '<div class="text-center text-muted py-4" role="status">Pré-vol en cours...</div>';
     document.getElementById('btn-launch-preflight').disabled = true;
@@ -209,6 +407,7 @@ async function runPreflight() {
                 start: Number.isFinite(start) ? start : null,
                 end: Number.isFinite(end) ? end : null,
                 force: document.getElementById('force-correct').checked,
+                copy_ids: selectedCopyIds,
                 max_count: getPreviousCorrectionsMax()
             })
         });
@@ -348,6 +547,7 @@ async function loadRangeLimits() {
 rangeStart.addEventListener('input', updateRangeLimits);
 rangeEnd.addEventListener('input', updateRangeLimits);
 loadRangeLimits();
+loadQuickActionCounts();
 for (const element of [
     rangeStart,
     rangeEnd,
@@ -359,6 +559,22 @@ for (const element of [
         if (document.getElementById('preflight-modal').classList.contains('show')) runPreflight();
     });
 }
+
+document.getElementById('granular-control').addEventListener('change', updateGranularControl);
+function attachGranularCopyListeners() {
+    document.querySelectorAll('.granular-copy').forEach(input => {
+        input.addEventListener('change', () => {
+            const copies = Array.from(document.querySelectorAll('.granular-copy'));
+            const allChecked = copies.every(copy => copy.checked);
+            document.getElementById('toggle-all-copies').innerText =
+                allChecked ? 'Décocher toutes les cases' : 'Cocher toutes les cases';
+            if (document.getElementById('preflight-modal').classList.contains('show')) runPreflight();
+        });
+    });
+}
+attachGranularCopyListeners();
+updateCopiesToProcessCount();
+loadCopyChoices();
 
 // Reprendre le polling si un job tourne déjà (survit au changement d'onglet)
 document.addEventListener('DOMContentLoaded', function() {
@@ -385,6 +601,7 @@ async function startJob() {
     const endVal = document.getElementById('range-end').value;
     const forceVal = document.getElementById('force-correct').checked;
     const maxCountVal = getPreviousCorrectionsMax();
+    const selectedCopyIds = getSelectedCopyIds();
     completionNotificationShown = false;
     notificationsEnabled = await enableSystemNotifications();
 
@@ -398,6 +615,7 @@ async function startJob() {
                 end: endVal ? parseInt(endVal) : null,
                 force: forceVal,
                 max_count: maxCountVal,
+                copy_ids: selectedCopyIds,
                 preflight_confirmed: true
             })
         });

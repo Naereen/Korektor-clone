@@ -364,6 +364,30 @@ def test_ocr_granular_copy_preflight(project_client, monkeypatch):
     assert data["summary"]["copies_in_range"] == 2
 
 
+def test_correction_granular_copy_preflight(project_client, monkeypatch):
+    """Granular correction selection replaces a contiguous range for preflight."""
+    client, project = project_client
+    _seed_preflight_project(project, copy_ids=(1, 3, 5), correction_counts={})
+    monkeypatch.setenv("ILAAS_API_KEY", "test-key")
+
+    response = client.post(
+        "/api/batch/preflight",
+        json={
+            "type": "correction",
+            "start": None,
+            "end": None,
+            "force": False,
+            "max_count": 5,
+            "copy_ids": [1, 5],
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.get_json()["summary"]["copies_in_range"] == 2
+    summary = response.get_json()["summary"]
+    assert summary["not_corrected_copy_ids"] == [1, 5]
+
+
 def test_batch_preflight_missing_files_and_no_api_key(project_client, monkeypatch):
     client, project = project_client
     (project / "copies_anonymes_validees").mkdir(exist_ok=True)
@@ -594,8 +618,9 @@ def test_batch_status_reports_continuous_elapsed_and_eta(project_client, monkeyp
 def test_legacy_extraction_endpoint(project_client):
     """The legacy extraction endpoint should round-trip Markdown content."""
     client, _ = project_client
-    payload = {"content": "# OCR\nTexte"}
+    payload: dict[str, str | bool] = {"content": "# OCR\nTexte"}
     assert client.post("/api/extraction/Copie_01", json=payload).get_json()["success"]
+    payload["extracted"] = True
     assert client.get("/api/extraction/Copie_01").get_json() == payload
 
 
@@ -613,6 +638,10 @@ def test_ocr_page_content_and_rebuild(project_client):
     client, project = project_client
     assert client.get("/api/ocr/pages/Copie_01").get_json()["built_at"] is None
     assert client.post("/api/ocr/content/Copie_01/1", json={"content": "Q1"}).status_code == 200
+    assert client.post("/api/ocr/content/Copie_01/14", json={"content": ""}).status_code == 200
+    empty_page_data = client.get("/api/ocr/pages/Copie_01").get_json()
+    assert empty_page_data["empty_pages"] == [14]
+    assert client.get("/api/ocr/content/Copie_01/14").get_json()["extracted"] is True
     assert client.get("/api/ocr/content/Copie_01/01").get_json()["content"] == "Q1"
     response = client.post("/api/ocr/rebuild_extraction/Copie_01")
     assert response.get_json()["success"] is True
