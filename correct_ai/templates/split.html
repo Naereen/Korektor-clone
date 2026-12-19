@@ -4,7 +4,7 @@
 <style>
     .grid {
         display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+        grid-template-columns: repeat(auto-fill, minmax(520px, 1fr));
         gap: 20px;
     }
 
@@ -15,6 +15,9 @@
         box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
         transition: transform 0.2s;
         border: 2px solid transparent;
+        display: grid;
+        grid-template-columns: minmax(220px, 1.15fr) minmax(220px, 0.85fr);
+        align-items: start;
     }
 
     .card.continuation {
@@ -39,6 +42,23 @@
         position: relative;
         line-height: 0;
         cursor: default;
+        border-right: 1px solid #eee;
+        height: 100%;
+    }
+
+    @media (max-width: 700px) {
+        .grid {
+            grid-template-columns: 1fr;
+        }
+
+        .card {
+            grid-template-columns: 1fr;
+        }
+
+        .preview {
+            border-right: none;
+            border-bottom: 1px solid #eee;
+        }
     }
 
     .cut-line {
@@ -112,6 +132,21 @@
 
     .card-body {
         padding: 15px;
+    }
+
+    .margin-input-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: nowrap;
+    }
+
+    .margin-input-row .form-control {
+        max-width: 96px;
+    }
+
+    .margin-reset-row {
+        margin-top: 6px;
     }
 
     .card-title {
@@ -514,25 +549,31 @@
                                 ${studentOptions}
                             </select>
                         </div>
-                        <div class="d-flex align-items-center gap-2 mt-3">
+                        <div class="margin-input-row mt-3">
                             <label class="small mb-0" for="banner-height-${i}">Marge haute</label>
                             <input id="banner-height-${i}" class="form-control form-control-sm banner-height" type="number" min="0" step="1" value="0" onchange="setBannerHeight(${i}, this.value)">
                             <span class="small">px</span>
+                        </div>
+                        <div class="margin-reset-row">
                             <button type="button" class="btn btn-sm btn-outline-secondary" onclick="resetBannerHeight(${i})">Reset horizontal</button>
                         </div>
                         <div class="banner-state mt-1" aria-live="polite"></div>
-                        <div class="d-flex align-items-center gap-2 mt-2">
+                        <div class="margin-input-row mt-2">
                             <label class="small mb-0" for="left-margin-width-${i}">Marge gauche</label>
                             <input id="left-margin-width-${i}" class="form-control form-control-sm left-margin-width" type="number" min="0" step="1" value="0" onchange="setLeftMarginWidth(${i}, this.value)">
                             <span class="small">px</span>
+                        </div>
+                        <div class="margin-reset-row">
                             <button type="button" class="btn btn-sm btn-outline-secondary" onclick="resetLeftMarginWidth(${i})">Réinitialiser verticale</button>
                         </div>
                         <div class="left-margin-state mt-1 small text-muted" aria-live="polite"></div>
                         <div class="banner-state mt-1" aria-live="polite"></div>
-                        <div class="d-flex align-items-center gap-2 mt-2">
+                        <div class="margin-input-row mt-2">
                             <label class="small mb-0" for="right-margin-width-${i}">Marge droite</label>
                             <input id="right-margin-width-${i}" class="form-control form-control-sm right-margin-width" type="number" min="0" step="1" value="0" onchange="setRightMarginWidth(${i}, this.value)">
                             <span class="small">px</span>
+                        </div>
+                        <div class="margin-reset-row">
                             <button type="button" class="btn btn-sm btn-outline-secondary" onclick="resetRightMarginWidth(${i})">Reset droite</button>
                         </div>
                         <div class="right-margin-state mt-1 small text-muted" aria-live="polite"></div>

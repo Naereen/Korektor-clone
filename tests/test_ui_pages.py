@@ -278,6 +278,7 @@ def test_split_page_uses_persisted_header_ratio(client, monkeypatch):
 
     monkeypatch.setattr("app.get_splitter_doc", lambda: FakeDocument())
     monkeypatch.setattr("app.load_students", lambda: [])
+    monkeypatch.setattr("app.load_saved_split_settings", lambda: {"copies": {}, "ratios": {}})
     monkeypatch.setattr(config, "get_pages_per_copy", lambda: 1)
     monkeypatch.setattr(config, "header_ratio", 0.32)
 
@@ -294,6 +295,7 @@ def test_split_page_exposes_vertical_anonymisation_margins(client, monkeypatch):
 
     monkeypatch.setattr("app.get_splitter_doc", lambda: FakeDocument())
     monkeypatch.setattr("app.load_students", lambda: [])
+    monkeypatch.setattr("app.load_saved_split_settings", lambda: {"copies": {}, "ratios": {}})
     monkeypatch.setattr(config, "get_pages_per_copy", lambda: 1)
     monkeypatch.setattr(config, "header_ratio", 0.32)
     monkeypatch.setattr(config, "left_margin_ratio", 0.12)
@@ -309,7 +311,10 @@ def test_split_page_exposes_vertical_anonymisation_margins(client, monkeypatch):
     assert "dragRightMargin" in content
     assert "setRightMarginWidth(index, 1, false)" in content
     assert "anonymisation-corner" in content
-    assert "grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));" in content
+    assert "grid-template-columns: repeat(auto-fill, minmax(520px, 1fr));" in content
+    assert "grid-template-columns: minmax(220px, 1.15fr) minmax(220px, 0.85fr);" in content
+    assert "margin-input-row" in content
+    assert "margin-reset-row" in content
     assert "cursor: default;" in content
     assert "anonymisation-corner-right" in content
     assert "Réinitialiser verticale" in content

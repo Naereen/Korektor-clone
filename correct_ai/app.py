@@ -932,6 +932,51 @@ def load_saved_split_settings():
                     "student_id": str(row.get("Etudiant_ID") or "").strip(),
                 }
 
+                page_parameters_raw = str(row.get("Pages_Parametres") or "").strip()
+                if page_parameters_raw:
+                    try:
+                        page_parameters = json.loads(page_parameters_raw)
+                        if isinstance(page_parameters, dict):
+                            for saved_page_num, saved_setting in page_parameters.items():
+                                if not isinstance(saved_setting, dict):
+                                    continue
+                                try:
+                                    saved_page_num_int = int(saved_page_num)
+                                except (TypeError, ValueError):
+                                    continue
+                                normalized_setting = {
+                                    "student_id": str(row.get("Etudiant_ID") or "").strip()
+                                    if saved_page_num_int == page_num
+                                    else "",
+                                }
+                                for csv_name, key in (
+                                    ("banner_height", "banner_height"),
+                                    ("left_margin_width", "left_margin_width"),
+                                    ("right_margin_width", "right_margin_width"),
+                                ):
+                                    value = saved_setting.get(csv_name)
+                                    try:
+                                        value = float(value)
+                                        if value >= 0:
+                                            normalized_setting[key] = round(value)
+                                    except (TypeError, ValueError):
+                                        pass
+                                copies[str(saved_page_num_int)] = normalized_setting
+
+                                for ratio_name, key in (
+                                    ("header_ratio", "header_ratio"),
+                                    ("left_margin_ratio", "left_margin_ratio"),
+                                    ("right_margin_ratio", "right_margin_ratio"),
+                                ):
+                                    try:
+                                        ratio = float(saved_setting.get(ratio_name))
+                                        if 0 <= ratio <= 0.5:
+                                            ratios.setdefault(key, ratio)
+                                    except (TypeError, ValueError):
+                                        pass
+                    except json.JSONDecodeError:
+                        pass
+
                 for csv_name, key in (
                     ("Marge_haut_px", "banner_height"),
                     ("Marge_gauche_px", "left_margin_width"),
@@ -957,7 +1002,7 @@ def load_saved_split_settings():
                     except (TypeError, ValueError):
                         pass
 
-                copies[str(page_num)] = setting
+                copies.setdefault(str(page_num), setting)
     except (FileNotFoundError, OSError, csv.Error, UnicodeDecodeError) as error:
         app.logger.warning("Impossible de lire les réglages précédents du découpage : %s", error)
 
@@ -2574,6 +2619,7 @@ def split_process():
                     "Header_ratio",
                     "Left_margin_ratio",
                     "Right_margin_ratio",
+                    "Pages_Parametres",
                 ]
             )
 
@@ -2684,6 +2730,12 @@ def split_process():
                     left_margin_width = None
                     right_margin_width = None
                 copy_header_ratio = default_header_ratio
+                copy_page_settings = {}
+                copy_default_banner_height = banner_height
+                copy_default_left_margin_ratio = left_margin_ratio
+                copy_default_right_margin_ratio = right_margin_ratio
+                copy_default_left_margin_width = left_margin_width
+                copy_default_right_margin_width = right_margin_width
 
                 # Range
                 if segments:
@@ -2697,6 +2749,41 @@ def split_process():
                 for start_idx in segments:
                     end_idx = min(start_idx + pages_per_copy, len(doc))
                     new_doc.insert_pdf(doc, from_page=start_idx, to_page=end_idx - 1)
+
+                    banner_height = copy_default_banner_height
+                    left_margin_ratio = copy_default_left_margin_ratio
+                    right_margin_ratio = copy_default_right_margin_ratio
+                    left_margin_width = copy_default_left_margin_width
+                    right_margin_width = copy_default_right_margin_width
+                    card_settings = next(
+                        (
+                            card
+                            for card in cards
+                            if card.get("page_num") == start_idx + 1
+                        ),
+                        {},
+                    )
+                    try:
+                        if "banner_height" in card_settings:
+                            banner_height = max(0, float(card_settings["banner_height"]))
+                        if "left_margin_width" in card_settings:
+                            left_margin_width = max(
+                                0, float(card_settings["left_margin_width"])
+                            )
+                        if "right_margin_width" in card_settings:
+                            right_margin_width = max(
+                                0, float(card_settings["right_margin_width"])
+                            )
+                    except (TypeError, ValueError):
+                        return (
+                            jsonify(
+                                {
+                                    "success": False,
+                                    "error": "Réglages de marge invalides pour une page",
+                                }
+                            ),
+                            400,
+                        )
 
                     # Header mask & Numbering
                     segment_first_page = new_doc[total_pages]
@@ -2748,6 +2835,22 @@ def split_process():
                         header_rect, text, fontsize=40, color=(0, 0, 0), align=1
                     )
 
+                    for page_num in range(start_idx + 1, end_idx + 1):
+                        copy_page_settings[str(page_num)] = {
+                            "banner_height": round(banner_height)
+                            if banner_height is not None
+                            else None,
+                            "left_margin_width": round(left_margin_width)
+                            if left_margin_width is not None
+                            else None,
+                            "right_margin_width": round(right_margin_width)
+                            if right_margin_width is not None
+                            else None,
+                            "header_ratio": round(copy_header_ratio, 4),
+                            "left_margin_ratio": round(left_margin_ratio, 4),
+                            "right_margin_ratio": round(right_margin_ratio, 4),
+                        }
+
                     total_pages += end_idx - start_idx
 
                 filepath = os.path.join(output_dir, filename)
@@ -2773,6 +2876,7 @@ def split_process():
                         round(copy_header_ratio, 4),
                         round(left_margin_ratio, 4),
                         round(right_margin_ratio, 4),
+                        json.dumps(copy_page_settings, ensure_ascii=False, sort_keys=True),
                     ]
                 )
 

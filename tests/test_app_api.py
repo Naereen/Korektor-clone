@@ -638,8 +638,22 @@ def test_split_process_uses_per_copy_banner_heights(project_client, monkeypatch)
                 "Copie_02.pdf": {"banner_height": 200, "left_margin_width": 100},
             },
             "cards": [
-                {"page_num": 1, "is_continuation": False, "student_id": None},
-                {"page_num": 2, "is_continuation": False, "student_id": None},
+                {
+                    "page_num": 1,
+                    "is_continuation": False,
+                    "student_id": None,
+                    "banner_height": 150,
+                    "left_margin_width": 100,
+                    "right_margin_width": 100,
+                },
+                {
+                    "page_num": 2,
+                    "is_continuation": False,
+                    "student_id": None,
+                    "banner_height": 200,
+                    "left_margin_width": 120,
+                    "right_margin_width": 100,
+                },
             ],
         },
     )
@@ -652,11 +666,12 @@ def test_split_process_uses_per_copy_banner_heights(project_client, monkeypatch)
     assert first_header == 150
     assert second_header == 200
     with (project / "correspondance.csv").open("r", newline="", encoding="utf-8") as csv_file:
-        correspondence = list(csv.DictReader(csv_file))
-    assert correspondence[0]["Marge_haut_px"] == "150"
-    assert correspondence[0]["Marge_gauche_px"] == "100"
-    assert correspondence[1]["Marge_haut_px"] == "200"
-    assert correspondence[1]["Marge_gauche_px"] == "100"
+        correspondence_rows = list(csv.DictReader(csv_file))
+    assert correspondence_rows[0]["Marge_haut_px"] == "150"
+    assert correspondence_rows[0]["Marge_gauche_px"] == "100"
+    assert correspondence_rows[1]["Marge_haut_px"] == "200"
+    assert correspondence_rows[1]["Marge_gauche_px"] == "120"
+    assert "Pages_Parametres" in correspondence_rows[0]
     first.close()
     second.close()
     booklet.close()
@@ -679,6 +694,7 @@ def test_load_saved_split_settings_from_correspondance(project_client, monkeypat
                 "Header_ratio",
                 "Left_margin_ratio",
                 "Right_margin_ratio",
+                "Pages_Parametres",
             ],
         )
         writer.writeheader()
@@ -693,6 +709,20 @@ def test_load_saved_split_settings_from_correspondance(project_client, monkeypat
                 "Header_ratio": 0.2,
                 "Left_margin_ratio": 0.1,
                 "Right_margin_ratio": 0.12,
+                "Pages_Parametres": json.dumps(
+                    {
+                        "5": {
+                            "banner_height": 140,
+                            "left_margin_width": 90,
+                            "right_margin_width": 80,
+                        },
+                        "7": {
+                            "banner_height": 160,
+                            "left_margin_width": 110,
+                            "right_margin_width": 70,
+                        },
+                    }
+                ),
             }
         )
 
@@ -710,6 +740,8 @@ def test_load_saved_split_settings_from_correspondance(project_client, monkeypat
         "left_margin_ratio": 0.1,
         "right_margin_ratio": 0.12,
     }
+    assert saved["copies"]["7"]["banner_height"] == 160
+    assert saved["copies"]["7"]["left_margin_width"] == 110
 
 
 def test_split_process_masks_only_top_corner_margins(project_client, monkeypatch):
