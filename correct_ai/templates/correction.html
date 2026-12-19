@@ -29,6 +29,20 @@
                     </label>
                 </div>
 
+                <div class="mb-3">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="use-previous-corrections" checked>
+                        <label class="form-check-label small" for="use-previous-corrections">
+                            Utiliser les corrections précédentes comme contexte
+                        </label>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 mt-2">
+                        <label class="form-label small mb-0" for="previous-corrections-max">Nombre</label>
+                        <input type="number" id="previous-corrections-max" class="form-control form-control-sm" value="5" min="0" max="100" style="width: 90px;">
+                        <span class="text-muted small">(0 = désactivé)</span>
+                    </div>
+                </div>
+
                 <div class="d-grid mb-2">
                     <button id="btn-preflight" class="btn btn-outline-success" onclick="openPreflight()">
                         <i class="bi bi-shield-check"></i> Pré-vol / Vérifier avant lancement
@@ -98,7 +112,19 @@ let completionNotificationShown = false;
 let notificationsEnabled = false;
 const rangeStart = document.getElementById('range-start');
 const rangeEnd = document.getElementById('range-end');
+const usePreviousCorrections = document.getElementById('use-previous-corrections');
+const previousCorrectionsMax = document.getElementById('previous-corrections-max');
 let preflightData = null;
+
+function getPreviousCorrectionsMax() {
+    if (!usePreviousCorrections.checked) return 0;
+    const value = Number.parseInt(previousCorrectionsMax.value, 10);
+    return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 5;
+}
+
+usePreviousCorrections.addEventListener('change', () => {
+    previousCorrectionsMax.disabled = !usePreviousCorrections.checked;
+});
 
 function formatBytes(bytes) {
     if (bytes == null) return 'Non disponible';
@@ -182,7 +208,8 @@ async function runPreflight() {
                 type: 'correction',
                 start: Number.isFinite(start) ? start : null,
                 end: Number.isFinite(end) ? end : null,
-                force: document.getElementById('force-correct').checked
+                force: document.getElementById('force-correct').checked,
+                max_count: getPreviousCorrectionsMax()
             })
         });
         renderPreflight(await response.json());
@@ -321,7 +348,13 @@ async function loadRangeLimits() {
 rangeStart.addEventListener('input', updateRangeLimits);
 rangeEnd.addEventListener('input', updateRangeLimits);
 loadRangeLimits();
-for (const element of [rangeStart, rangeEnd, document.getElementById('force-correct')]) {
+for (const element of [
+    rangeStart,
+    rangeEnd,
+    document.getElementById('force-correct'),
+    usePreviousCorrections,
+    previousCorrectionsMax,
+]) {
     element.addEventListener(element === rangeStart || element === rangeEnd ? 'input' : 'change', () => {
         if (document.getElementById('preflight-modal').classList.contains('show')) runPreflight();
     });
@@ -351,6 +384,7 @@ async function startJob() {
     const startVal = document.getElementById('range-start').value;
     const endVal = document.getElementById('range-end').value;
     const forceVal = document.getElementById('force-correct').checked;
+    const maxCountVal = getPreviousCorrectionsMax();
     completionNotificationShown = false;
     notificationsEnabled = await enableSystemNotifications();
 
@@ -363,6 +397,7 @@ async function startJob() {
                 start: startVal ? parseInt(startVal) : null,
                 end: endVal ? parseInt(endVal) : null,
                 force: forceVal,
+                max_count: maxCountVal,
                 preflight_confirmed: true
             })
         });

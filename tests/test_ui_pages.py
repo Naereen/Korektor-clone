@@ -78,6 +78,20 @@ class TestOcrPage:
 
 
 class TestVerifyOcrPage:
+    def test_keyboard_shortcuts_navigate_adjacent_copies(self, client):
+        content = client.get("/verify_ocr").get_data(as_text=True)
+
+        assert 'title="Copie précédente (Z)"' in content
+        assert 'title="Copie suivante (S)"' in content
+        assert "switchToAdjacentCopy(-1)" in content
+        assert "switchToAdjacentCopy(1)" in content
+        assert "key === 'z'" in content
+        assert "key === 's'" in content
+        assert "switchToAdjacentPage(-1)" in content
+        assert "switchToAdjacentPage(1)" in content
+        assert "key === 'q'" in content
+        assert "key === 'd'" in content
+
     def test_displays_rebuild_time_near_student(self, client):
         content = client.get("/verify_ocr").get_data(as_text=True)
         assert 'id="ocr-built-at"' in content
@@ -132,6 +146,8 @@ class TestCorrectionPage:
         assert "data.elapsed_seconds" in content
         assert "data.eta_seconds" in content
         assert "force-correct" in content
+        assert "use-previous-corrections" in content
+        assert "previous-corrections-max" in content
 
     def test_page_validates_force_submission(self, client):
         """Check that correction force state is sent to the batch API."""

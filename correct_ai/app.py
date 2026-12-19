@@ -1183,7 +1183,15 @@ class BatchJob:
             return max(0, int(time.time() - self._inference_started_at))
         return self._inference_elapsed_seconds
 
-    def start_batch_function(self, job_type, start, end, project_dir, force=False):
+    def start_batch_function(
+        self,
+        job_type,
+        start,
+        end,
+        project_dir,
+        force=False,
+        max_count=5,
+    ):
         """Start an extraction or correction job in a background thread."""
         # The HTTP request only starts the worker.  Progress and logs are kept
         # on this object because the browser polls them through /api/batch/status.
@@ -1418,6 +1426,7 @@ class BatchJob:
                                     project_dir=project_dir,
                                     test_mode=False,
                                     force=force,
+                                    max_count=max_count,
                                     inference_callback=lambda active: (
                                         self.inference_started()
                                         if active
@@ -1953,12 +1962,45 @@ def batch_start():
     req_start = data.get("start")
     req_end = data.get("end")
     force = data.get("force", False)
+    max_count = data.get("max_count", 5)
     if job_type not in ("extraction", "correction", "ocr"):
         return jsonify({"success": False, "error": "Type de job invalide"}), 400
     if job_type == "ocr":
         job_type = "extraction"
     if not isinstance(force, bool):
         return jsonify({"success": False, "error": "Le mode Force doit être vrai ou faux."}), 400
+    if isinstance(max_count, bool):
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": "Le nombre de corrections précédentes doit être entier.",
+                }
+            ),
+            400,
+        )
+    try:
+        max_count = int(max_count)
+    except (TypeError, ValueError):
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": "Le nombre de corrections précédentes doit être entier.",
+                }
+            ),
+            400,
+        )
+    if max_count < 0 or max_count > 100:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": "Le nombre de corrections précédentes doit être entre 0 et 100.",
+                }
+            ),
+            400,
+        )
 
     try:
         preflight, preflight_status = _batch_preflight(
@@ -2072,7 +2114,12 @@ def batch_start():
         job = BatchJob()
         _BATCH_JOBS_BY_PROJECT[project_key] = job
     if job.start_batch_function(
-        job_type, start_id, end_id, project_dir, force=data.get("force", False)
+        job_type,
+        start_id,
+        end_id,
+        project_dir,
+        force=data.get("force", False),
+        max_count=max_count,
     ):
         globals()["current_job"] = job
         result = {"success": True}

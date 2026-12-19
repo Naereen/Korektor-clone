@@ -268,6 +268,13 @@ def test_batch_api_rejects_invalid_payload(project_client):
         client.post("/api/batch/start", data="not-json", content_type="text/plain").status_code
         == 400
     )
+    assert (
+        client.post(
+            "/api/batch/start",
+            json={"type": "correction", "start": 1, "end": 1, "max_count": -1},
+        ).status_code
+        == 400
+    )
 
 
 def _seed_preflight_project(project, copy_ids=(1, 3, 5), correction_counts=None):

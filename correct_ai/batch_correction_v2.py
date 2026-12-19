@@ -519,6 +519,13 @@ def parse_llm_response(response: str) -> Dict[str, Any]:
     return result if isinstance(result, dict) else {}
 
 
+def _get_previous_corrections_for_context(db, copy_id: int, max_count: int):
+    """Retourne le contexte demandé, ou aucun contexte si la limite vaut 0."""
+    if max_count <= 0:
+        return []
+    return get_random_previous_corrections(db, copy_id, max_count=max_count)
+
+
 def correct_copy_incremental(
     copy_id: int,
     provider: Union[ProviderConfig, Dict[str, Any]],
@@ -528,6 +535,7 @@ def correct_copy_incremental(
     inference_callback=None,
     stop_callback=None,
     force: bool = False,
+    max_count: int = 5,
 ) -> CopyCorrectionStatus:
     """
     Corrige une copie en mode incrémental.
@@ -543,6 +551,7 @@ def correct_copy_incremental(
         provider: Configuration du provider LLM
         db: Connexion à la base de données
         project_dir: Dossier du projet
+        max_count: Nombre maximum de corrections précédentes à inclure dans le prompt (plus de contexte => plus de tokens, plus de temps de traitement)
 
     Returns:
         CopyCorrectionStatus: verdict unique de la copie
@@ -585,8 +594,13 @@ def correct_copy_incremental(
                 logger.error("❌ Copie %s ignorée : barème absent", copy_id)
                 return CopyCorrectionStatus.IGNORED
 
-            # Corrections des copies précédentes pour uniformité (10 aléatoires)
-            previous_corrections = get_random_previous_corrections(db, copy_id, max_count=10)
+            # Corrections des copies précédentes pour uniformité
+            # (max_count aléatoires, par défaut 5 suffisent largement je pense)
+            previous_corrections = _get_previous_corrections_for_context(
+                db,
+                copy_id,
+                max_count,
+            )
 
             # Afficher les copies sélectionnées pour le contexte
             if previous_corrections:

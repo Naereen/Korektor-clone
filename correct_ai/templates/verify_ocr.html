@@ -152,13 +152,13 @@
             <h3 class="mb-0">Vérification OCR</h3>
             <!-- Sélecteur de copie d'examen -->
             <div class="d-flex align-items-center gap-1">
-                <button id="prev-copy-btn" class="btn btn-outline-secondary btn-sm" title="Copie précédente">
+                <button id="prev-copy-btn" class="btn btn-outline-secondary btn-sm" title="Copie précédente (Z)" aria-label="Copie précédente">
                     ◀
                 </button>
                 <select id="copy-select" class="form-select form-select-sm" style="width: 200px;">
                     <option value="">Chargement...</option>
                 </select>
-                <button id="next-copy-btn" class="btn btn-outline-secondary btn-sm" title="Copie suivante">
+                <button id="next-copy-btn" class="btn btn-outline-secondary btn-sm" title="Copie suivante (S)" aria-label="Copie suivante">
                     ▶
                 </button>
             </div>
@@ -250,6 +250,31 @@ document.addEventListener('DOMContentLoaded', async () => {
     copySelect.addEventListener('change', () => switchCopy(copySelect.value));
     prevCopyBtn.addEventListener('click', () => switchToAdjacentCopy(-1));
     nextCopyBtn.addEventListener('click', () => switchToAdjacentCopy(1));
+    document.addEventListener('keydown', event => {
+        if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+
+        const target = event.target;
+        if (target instanceof Element && (
+            target.closest('textarea, input, select') ||
+            target.isContentEditable ||
+            target.closest('[role="textbox"]')
+        )) return;
+
+        const key = event.key.toLowerCase();
+        if (key === 'z') {
+            event.preventDefault();
+            switchToAdjacentCopy(-1);
+        } else if (key === 's') {
+            event.preventDefault();
+            switchToAdjacentCopy(1);
+        } else if (key === 'q') {
+            event.preventDefault();
+            switchToAdjacentPage(-1);
+        } else if (key === 'd') {
+            event.preventDefault();
+            switchToAdjacentPage(1);
+        }
+    });
     togglePreviewBtn.addEventListener('click', togglePreview);
     cancelBtn.addEventListener('click', confirmCancel);
     saveBtn.addEventListener('click', saveCurrentPage);
@@ -355,6 +380,15 @@ async function doSwitchCopy(copyId) {
         if (firstPage) await loadPage(firstPage);
         setSaveStatus("Prêt", "secondary");
     } catch(e) { console.error(e); setSaveStatus("Erreur", "danger"); }
+}
+
+function switchToAdjacentPage(offset) {
+    if (!currentPage || !totalPages) return;
+    const currentIndex = Number.parseInt(currentPage, 10);
+    if (!Number.isFinite(currentIndex)) return;
+    const targetIndex = currentIndex + offset;
+    if (targetIndex < 1 || targetIndex > totalPages) return;
+    switchPage(String(targetIndex));
 }
 
 async function switchPage(pageNum) {

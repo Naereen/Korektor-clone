@@ -42,6 +42,23 @@ from correct_ai.database import (
     load_sujet,
     save_correction,
 )
+
+
+def test_previous_corrections_context_disabled_at_zero(monkeypatch):
+    from correct_ai import batch_correction_v2
+
+    def unexpected_call(*args, **kwargs):
+        raise AssertionError("Aucune copie précédente ne doit être chargée")
+
+    monkeypatch.setattr(
+        batch_correction_v2,
+        "get_random_previous_corrections",
+        unexpected_call,
+    )
+
+    assert batch_correction_v2._get_previous_corrections_for_context(None, 1, 0) == []
+
+
 from correct_ai.llm_providers import ProviderConfig
 from correct_ai.prompt_builder import build_incremental_prompt
 
