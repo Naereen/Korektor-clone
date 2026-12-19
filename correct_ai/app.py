@@ -914,6 +914,39 @@ def load_students():
     return sorted(students, key=lambda student: student["label"].casefold())
 
 
+def _copy_author_choices(project_dir):
+    """Build OCR/correction copy choices from correspondance.csv."""
+    choices = {}
+    csv_path = os.path.join(project_dir, "correspondance.csv")
+    try:
+        with open(csv_path, "r", newline="", encoding="utf-8-sig") as csv_file:
+            for row in csv.DictReader(csv_file):
+                copie_id = str(row.get("Copie_ID") or "").strip()
+                try:
+                    copy_number = int(copie_id)
+                except (TypeError, ValueError):
+                    continue
+                nom = str(row.get("Nom") or "").strip()
+                prenom = str(row.get("Prenom") or "").strip()
+                if nom or prenom:
+                    label = f"{nom} {prenom}".strip()
+                else:
+                    label = "Étudiant inconnu"
+                choices[copy_number] = f"{label} (copie {copy_number:02d})"
+    except (FileNotFoundError, OSError, csv.Error, UnicodeDecodeError):
+        pass
+
+    for copy_number in _copy_ids_for_project(project_dir):
+        choices.setdefault(
+            copy_number,
+            f"Étudiant inconnu (copie {copy_number:02d})",
+        )
+    return [
+        {"copy_id": copy_number, "label": choices[copy_number]}
+        for copy_number in sorted(choices)
+    ]
+
+
 def load_saved_split_settings():
     """Restore split boundaries and anonymisation margins from correspondance.csv."""
     csv_path = config.get_path("correspondance.csv")
@@ -1292,16 +1325,27 @@ class BatchJob:
         project_dir,
         force=False,
         max_count=5,
+        copy_ids=None,
     ):
         """Start an extraction or correction job in a background thread."""
         # The HTTP request only starts the worker.  Progress and logs are kept
         # on this object because the browser polls them through /api/batch/status.
         if self.running:
             return False
-        actual_copy_ids = [
-            copy_id for copy_id in _copy_ids_for_project(project_dir) if start <= copy_id <= end
-        ]
+        if copy_ids is not None:
+            existing = set(_copy_ids_for_project(project_dir))
+            actual_copy_ids = sorted(
+                copy_id for copy_id in copy_ids if copy_id in existing
+            )
+        else:
+            actual_copy_ids = [
+                copy_id
+                for copy_id in _copy_ids_for_project(project_dir)
+                if start <= copy_id <= end
+            ]
         if not actual_copy_ids:
+            if copy_ids is not None:
+                return False
             actual_copy_ids = list(range(start, end + 1))
         job_kind = _batch_job_kind(job_type, force=force)
         if not try_acquire_project_job(project_dir, job_kind):
@@ -1314,7 +1358,12 @@ class BatchJob:
         self.logs = []
         self._log_line_start = True
         self.progress = 0
-        self.current_action = f"Démarrage: {job_type} [{start}-{end}]"
+        selection_label = (
+            f"copies {', '.join(str(copy_id) for copy_id in actual_copy_ids)}"
+            if copy_ids is not None
+            else f"[{start}-{end}]"
+        )
+        self.current_action = f"Démarrage: {job_type} {selection_label}"
         self._inference_started_at = None
         self._inference_elapsed_seconds = None
         self._batch_started_at = time.monotonic()
@@ -1731,7 +1780,7 @@ def _copy_has_extraction(project_dir, copy_id):
         return False
 
 
-def _batch_preflight(job_type, start, end, force):
+def _batch_preflight(job_type, start, end, force, copy_ids=None):
     """Build a read-only batch preflight. Never call an LLM or initialize SQLite."""
     project_dir = os.path.abspath(os.path.realpath(config.project_dir))
     existing = _copy_ids_for_project(project_dir)
@@ -1766,7 +1815,15 @@ def _batch_preflight(job_type, start, end, force):
         raise ValueError("Type de job invalide.")
     normalized_type = "ocr" if job_type in ("ocr", "extraction") else "correction"
 
-    range_ids = [copy_id for copy_id in existing if start_id <= copy_id <= end_id]
+    if copy_ids is not None:
+        if not isinstance(copy_ids, list):
+            raise ValueError("La liste des copies doit être une liste.")
+        if any(isinstance(copy_id, bool) or not isinstance(copy_id, int) for copy_id in copy_ids):
+            raise ValueError("Les identifiants de copie doivent être des entiers.")
+        requested_ids = set(copy_ids)
+        range_ids = [copy_id for copy_id in existing if copy_id in requested_ids]
+    else:
+        range_ids = [copy_id for copy_id in existing if start_id <= copy_id <= end_id]
     if not range_ids:
         raise ValueError("Aucune copie réelle n'existe dans cette plage.")
 
@@ -2015,6 +2072,7 @@ def batch_preflight():
             data.get("start"),
             data.get("end"),
             data.get("force", False),
+            data.get("copy_ids"),
         )
     except (TypeError, ValueError) as error:
         return (
@@ -2109,6 +2167,7 @@ def batch_start():
             req_start,
             req_end,
             force,
+            data.get("copy_ids"),
         )
     except (TypeError, ValueError) as error:
         return jsonify({"success": False, "error": str(error)}), 400
@@ -2195,16 +2254,30 @@ def batch_start():
     except (TypeError, ValueError):
         return jsonify({"success": False, "error": "Les bornes doivent être des entiers."}), 400
 
-    if start_id < 1 or end_id > max(existing) or start_id > end_id:
-        return (
-            jsonify(
-                {
-                    "success": False,
-                    "error": f"Plage invalide : choisissez une plage entre 1 et {max(existing)}.",
-                }
-            ),
-            400,
-        )
+    raw_copy_ids = data.get("copy_ids")
+    selected_copy_ids = None
+    if raw_copy_ids is not None:
+        if not isinstance(raw_copy_ids, list):
+            return jsonify({"success": False, "error": "La liste des copies doit être une liste."}), 400
+        if any(isinstance(copy_id, bool) or not isinstance(copy_id, int) for copy_id in raw_copy_ids):
+            return jsonify({"success": False, "error": "Les identifiants de copie doivent être des entiers."}), 400
+        existing_set = set(existing)
+        selected_copy_ids = sorted(copy_id for copy_id in raw_copy_ids if copy_id in existing_set)
+        if not selected_copy_ids:
+            return jsonify({"success": False, "error": "Aucune copie sélectionnée."}), 400
+        start_id = min(selected_copy_ids)
+        end_id = max(selected_copy_ids)
+    else:
+        if start_id < 1 or end_id > max(existing) or start_id > end_id:
+            return (
+                jsonify(
+                    {
+                        "success": False,
+                        "error": f"Plage invalide : choisissez une plage entre 1 et {max(existing)}.",
+                    }
+                ),
+                400,
+            )
 
     # Launch a per-project Job.  The legacy current_job handle remains for
     # existing integrations and is also used as the active project's handle.
@@ -2221,6 +2294,7 @@ def batch_start():
         project_dir,
         force=data.get("force", False),
         max_count=max_count,
+        copy_ids=selected_copy_ids,
     ):
         globals()["current_job"] = job
         result = {"success": True}
@@ -4322,6 +4396,13 @@ def get_ocr_copy_dir(copie_id):
     return d
 
 
+@app.route("/api/ocr/copy-choices")
+def list_ocr_copy_choices():
+    """List copy IDs with student labels for granular OCR selection."""
+    project_dir = os.path.abspath(os.path.realpath(config.project_dir))
+    return jsonify(_copy_author_choices(project_dir))
+
+
 @app.route("/api/ocr/copies")
 def list_ocr_copies():
     """List copy directories and PDFs available to the OCR validator."""
@@ -4516,7 +4597,12 @@ def rebuild_extraction(copie_id):
 @app.route("/ocr")
 def ocr_page():
     """Render the OCR batch page."""
-    return render_template("ocr.html", active_page="ocr")
+    project_dir = os.path.abspath(os.path.realpath(config.project_dir))
+    return render_template(
+        "ocr.html",
+        active_page="ocr",
+        copy_choices=_copy_author_choices(project_dir),
+    )
 
 
 @app.route("/correction")

@@ -330,6 +330,40 @@ def test_batch_preflight_complete_and_read_only(project_client, monkeypatch):
     assert "test-key" not in json.dumps(data)
 
 
+def test_ocr_copy_choices_endpoint(project_client):
+    """Granular OCR choices expose copy IDs and correspondence labels."""
+    client, project = project_client
+    (project / "copies_anonymes_validees").mkdir(exist_ok=True)
+    (project / "copies_anonymes_validees" / "Copie_05.pdf").touch()
+    (project / "correspondance.csv").write_text(
+        "Copie_ID,Fichier,Etudiant_ID,Nom,Prenom\n"
+        "5,Copie_05.pdf,S123,GRAESSEL,Charlène\n",
+        encoding="utf-8",
+    )
+
+    choices = client.get("/api/ocr/copy-choices").get_json()
+
+    assert choices == [
+        {"copy_id": 5, "label": "GRAESSEL Charlène (copie 05)"}
+    ]
+
+
+def test_ocr_granular_copy_preflight(project_client, monkeypatch):
+    """Granular OCR selection replaces a contiguous range for preflight."""
+    client, project = project_client
+    _seed_preflight_project(project, copy_ids=(1, 3, 5))
+    monkeypatch.setenv("ILAAS_API_KEY", "test-key")
+
+    response = client.post(
+        "/api/batch/preflight",
+        json={"type": "ocr", "start": None, "end": None, "force": False, "copy_ids": [1, 5]},
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data["summary"]["copies_in_range"] == 2
+
+
 def test_batch_preflight_missing_files_and_no_api_key(project_client, monkeypatch):
     client, project = project_client
     (project / "copies_anonymes_validees").mkdir(exist_ok=True)

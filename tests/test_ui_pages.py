@@ -59,6 +59,11 @@ class TestOcrPage:
         assert "Dernière sauvegarde" in content
         assert "runPreflight()" in content
         assert "btn-launch-preflight" in content
+        assert 'id="granular-control"' in content
+        assert 'id="granular-selection"' in content
+        assert 'id="toggle-all-copies"' in content
+        assert "loadCopyChoices()" in content
+        assert "/api/ocr/copy-choices" in content
 
     def test_successful_batch_advances_to_ocr_verification(self, client):
         """Ensure only a completed OCR batch advances to verification."""

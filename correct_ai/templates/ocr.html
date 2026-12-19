@@ -10,7 +10,7 @@
             <div class="card-body">
                 <p class="text-muted small">Extraction OCR des copies manuscrites via LLM Vision.</p>
 
-                <div class="mb-3">
+                <div class="mb-3" id="range-selection">
                     <label class="form-label fw-bold small">Plage de copies</label>
                     <div class="row g-2">
                         <div class="col">
@@ -19,6 +19,32 @@
                         <div class="col">
                             <input type="number" id="range-end" class="form-control form-control-sm" placeholder="Fin" min="1">
                         </div>
+                    </div>
+                </div>
+
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" id="granular-control">
+                    <label class="form-check-label small" for="granular-control">
+                        Contrôle granulaire ?
+                    </label>
+                </div>
+                <div id="granular-selection" class="mb-3" hidden>
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <label class="form-label fw-bold small mb-0">Copies à traiter</label>
+                        <button type="button" id="toggle-all-copies" class="btn btn-sm btn-outline-secondary" onclick="toggleAllCopies()">
+                            Décocher toutes les cases
+                        </button>
+                    </div>
+                    <div id="copy-choices-list" class="border rounded p-2" style="max-height: 240px; overflow-y: auto;">
+                        {% for choice in copy_choices %}
+                        <div class="form-check">
+                            <input class="form-check-input granular-copy" type="checkbox"
+                                id="copy-choice-{{ choice.copy_id }}" value="{{ choice.copy_id }}" checked>
+                            <label class="form-check-label small" for="copy-choice-{{ choice.copy_id }}">
+                                {{ choice.label }}
+                            </label>
+                        </div>
+                        {% endfor %}
                     </div>
                 </div>
 
@@ -103,6 +129,63 @@ const rangeEnd = document.getElementById('range-end');
 let preflightData = null;
 let preflightRevision = null;
 let preflightTimer = null;
+
+function isGranularControlEnabled() {
+    return document.getElementById('granular-control').checked;
+}
+
+function getSelectedCopyIds() {
+    if (!isGranularControlEnabled()) return null;
+    return Array.from(document.querySelectorAll('.granular-copy:checked'), input =>
+        Number.parseInt(input.value, 10)
+    ).filter(Number.isFinite);
+}
+
+function toggleAllCopies() {
+    const copies = Array.from(document.querySelectorAll('.granular-copy'));
+    const shouldCheck = copies.some(input => !input.checked);
+    copies.forEach(input => {
+        input.checked = shouldCheck;
+    });
+    document.getElementById('toggle-all-copies').innerText =
+        shouldCheck ? 'Décocher toutes les cases' : 'Cocher toutes les cases';
+    if (document.getElementById('preflight-modal').classList.contains('show')) runPreflight();
+}
+
+function updateGranularControl() {
+    const enabled = isGranularControlEnabled();
+    document.getElementById('range-selection').hidden = enabled;
+    document.getElementById('granular-selection').hidden = !enabled;
+    if (document.getElementById('preflight-modal').classList.contains('show')) runPreflight();
+}
+
+async function loadCopyChoices() {
+    const container = document.getElementById('copy-choices-list');
+    try {
+        const response = await fetch('/api/ocr/copy-choices');
+        if (!response.ok) throw new Error('Impossible de charger les copies');
+        const choices = await response.json();
+        if (!Array.isArray(choices) || choices.length === 0) {
+            container.innerHTML =
+                '<div class="small text-muted">Aucune copie disponible.</div>';
+            return;
+        }
+        container.innerHTML = choices.map(choice => `
+            <div class="form-check">
+                <input class="form-check-input granular-copy" type="checkbox"
+                    id="copy-choice-${choice.copy_id}" value="${choice.copy_id}" checked>
+                <label class="form-check-label small" for="copy-choice-${choice.copy_id}">
+                    ${escapeHtml(choice.label)}
+                </label>
+            </div>
+        `).join('');
+        attachGranularCopyListeners();
+    } catch (error) {
+        container.innerHTML =
+            '<div class="small text-danger">Impossible de charger les copies.</div>';
+        console.error(error);
+    }
+}
 
 function formatBytes(bytes) {
     if (bytes == null) return 'Non disponible';
@@ -198,7 +281,10 @@ function updateLaunchState() {
 async function runPreflight() {
     const start = Number.parseInt(rangeStart.value, 10);
     const end = Number.parseInt(rangeEnd.value, 10);
-    preflightRevision = `${start}:${end}:${document.getElementById('force-ocr').checked}`;
+    const selectedCopyIds = getSelectedCopyIds();
+    preflightRevision =
+        `${start}:${end}:${document.getElementById('force-ocr').checked}:` +
+        (selectedCopyIds ? selectedCopyIds.join(',') : 'range');
     document.getElementById('preflight-content').innerHTML =
         '<div class="text-center text-muted py-4" role="status">Pré-vol en cours...</div>';
     document.getElementById('btn-launch-preflight').disabled = true;
@@ -210,7 +296,8 @@ async function runPreflight() {
                 type: 'ocr',
                 start: Number.isFinite(start) ? start : null,
                 end: Number.isFinite(end) ? end : null,
-                force: document.getElementById('force-ocr').checked
+                force: document.getElementById('force-ocr').checked,
+                copy_ids: selectedCopyIds
             })
         });
         const data = await response.json();
@@ -370,6 +457,21 @@ rangeEnd.addEventListener('change', () => {
 document.getElementById('force-ocr').addEventListener('change', () => {
     if (document.getElementById('preflight-modal').classList.contains('show')) runPreflight();
 });
+document.getElementById('granular-control').addEventListener('change', updateGranularControl);
+
+function attachGranularCopyListeners() {
+    document.querySelectorAll('.granular-copy').forEach(input => {
+        input.addEventListener('change', () => {
+            const copies = Array.from(document.querySelectorAll('.granular-copy'));
+            const allChecked = copies.every(copy => copy.checked);
+            document.getElementById('toggle-all-copies').innerText =
+                allChecked ? 'Décocher toutes les cases' : 'Cocher toutes les cases';
+            if (document.getElementById('preflight-modal').classList.contains('show')) runPreflight();
+        });
+    });
+}
+attachGranularCopyListeners();
+loadCopyChoices();
 
 // Reprendre le polling si un job tourne déjà
 document.addEventListener('DOMContentLoaded', function() {
@@ -395,6 +497,7 @@ async function startJob() {
     const startVal = document.getElementById('range-start').value;
     const endVal = document.getElementById('range-end').value;
     const forceVal = document.getElementById('force-ocr').checked;
+    const selectedCopyIds = getSelectedCopyIds();
     completionNotificationShown = false;
     notificationsEnabled = await enableSystemNotifications();
 
@@ -407,6 +510,7 @@ async function startJob() {
                 start: startVal ? parseInt(startVal) : null,
                 end: endVal ? parseInt(endVal) : null,
                 force: forceVal,
+                copy_ids: selectedCopyIds,
                 preflight_confirmed: true
             })
         });
