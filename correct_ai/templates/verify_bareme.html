@@ -60,6 +60,10 @@
     .rubric-detail .form-label { font-weight: 600; font-size: .84rem; }
     .rubric-answer { min-height: 18rem; resize: vertical; white-space: pre-wrap; font-size: .85rem; line-height: 1.55; background: #f8faf9; }
     .rubric-detail .CodeMirror { height: 18rem; min-height: 18rem; border: 1px solid #ced4da; border-radius: 4px; background: #f8faf9; font-size: .85rem; line-height: 1.55; }
+    .rubric-answer-tabs { display: flex; gap: 4px; }
+    .rubric-answer-tabs .btn.active { background: #e3f3ec; color: #0c674b; border-color: #8bbca5; }
+    .rubric-answer-preview { min-height: 18rem; max-height: 28rem; overflow-y: auto; border: 1px solid #ced4da; border-radius: 4px; background: #f8faf9; padding: 14px; font-size: .9rem; }
+    .rubric-answer-preview[hidden] { display: none; }
     .rubric-extra textarea { min-height: 90px; resize: vertical; }
     .rubric-empty { padding: 60px 24px; text-align: center; }
     .rubric-empty i { font-size: 2rem; color: #7a9487; }
@@ -150,8 +154,17 @@
                     </div>
                 </div>
                 <div class="col-12">
-                    <label class="form-label" for="answerField">Réponse attendue</label>
-                    <textarea id="answerField" class="form-control font-monospace rubric-answer" rows="10" spellcheck="false"></textarea>
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                        <label class="form-label mb-0" for="answerField">Réponse attendue</label>
+                        <div class="rubric-answer-tabs" role="tablist" aria-label="Vue de la réponse attendue">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="answerMarkdownTab" role="tab" aria-selected="false">Éditer</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary active" id="answerPreviewTab" role="tab" aria-selected="true">Aperçu</button>
+                        </div>
+                    </div>
+                    <div id="answerEditPane">
+                        <textarea id="answerField" class="form-control font-monospace rubric-answer" rows="10" spellcheck="false"></textarea>
+                    </div>
+                    <div id="answerPreviewPane" class="rubric-answer-preview"></div>
                 </div>
                 <div id="extraFields" class="col-12 rubric-extra row g-3 mx-0 px-0"></div>
             </div>
@@ -166,6 +179,8 @@
 {% block extra_js %}
 <script src="/cdn/codemirror/codemirror.min.js"></script>
 <script src="/cdn/codemirror/mode/markdown.min.js"></script>
+<script src="/cdn/marked.min.js"></script>
+<script src="/cdn/purify.min.js"></script>
 <script>
 const rubricNodes = {
     status: document.getElementById('baremeStatus'),
@@ -194,6 +209,35 @@ const answerEditor = typeof CodeMirror === 'undefined' ? null : CodeMirror.fromT
     lineNumbers: true,
     lineWrapping: true
 });
+const answerEditPane = document.getElementById('answerEditPane');
+const answerPreviewPane = document.getElementById('answerPreviewPane');
+const answerMarkdownTab = document.getElementById('answerMarkdownTab');
+const answerPreviewTab = document.getElementById('answerPreviewTab');
+let answerPreviewMode = true;
+
+function renderAnswerPreview(markdownText) {
+    if (window.marked && window.DOMPurify) {
+        answerPreviewPane.innerHTML = DOMPurify.sanitize(marked.parse(markdownText || '', { breaks: true }));
+    } else {
+        answerPreviewPane.textContent = markdownText || '';
+    }
+}
+
+function setAnswerPreviewMode(previewMode) {
+    answerPreviewMode = previewMode;
+    answerEditPane.hidden = previewMode;
+    answerPreviewPane.hidden = !previewMode;
+    answerMarkdownTab.classList.toggle('active', !previewMode);
+    answerPreviewTab.classList.toggle('active', previewMode);
+    answerMarkdownTab.setAttribute('aria-selected', String(!previewMode));
+    answerPreviewTab.setAttribute('aria-selected', String(previewMode));
+    if (previewMode) {
+        const value = answerEditor ? answerEditor.getValue() : answerField.value;
+        renderAnswerPreview(value);
+    } else if (answerEditor) {
+        answerEditor.refresh();
+    }
+}
 
 function showRubricStatus(message, tone = 'info') {
     rubricNodes.status.textContent = message;
@@ -294,6 +338,7 @@ function renderRubricDetail() {
     } else {
         answerField.value = answer;
     }
+    setAnswerPreviewMode(true);
     document.getElementById('pointsField').closest('.col-sm-3').hidden = !rubric.fields.includes('points');
     document.getElementById('questionKind').closest('.col-sm-4').hidden = !rubric.fields.includes('qcm (oui/non)');
     document.getElementById('answerField').closest('.col-12').hidden = !rubric.fields.includes('réponse attendue');
@@ -409,10 +454,16 @@ if (answerEditor) {
         if (rubric && editor.getValue() !== rubric.rows[selectedIndex]['réponse attendue']) {
             updateRubricField('réponse attendue', editor.getValue());
         }
+        if (answerPreviewMode) renderAnswerPreview(editor.getValue());
     });
 } else {
-    answerField.addEventListener('input', event => updateRubricField('réponse attendue', event.target.value));
+    answerField.addEventListener('input', event => {
+        updateRubricField('réponse attendue', event.target.value);
+        if (answerPreviewMode) renderAnswerPreview(event.target.value);
+    });
 }
+answerMarkdownTab.addEventListener('click', () => setAnswerPreviewMode(false));
+answerPreviewTab.addEventListener('click', () => setAnswerPreviewMode(true));
 document.querySelectorAll('#questionKind [data-kind]').forEach(button => button.addEventListener('click', () => {
     updateRubricField('qcm (oui/non)', button.dataset.kind === 'oui' ? 'Oui' : 'Non');
     renderRubricDetail();

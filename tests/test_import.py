@@ -292,6 +292,10 @@ class TestBaremeEditor:
         assert 'id="answerField"' in content
         assert 'rows="10"' in content
         assert "CodeMirror.fromTextArea(answerField" in content
+        assert 'id="answerMarkdownTab"' in content
+        assert 'id="answerPreviewTab"' in content
+        assert 'id="answerPreviewPane"' in content
+        assert "DOMPurify.sanitize(marked.parse" in content
         assert "answerEditor.on('change'" in content
         assert ".rubric-detail .CodeMirror { height: 18rem;" in content
 
