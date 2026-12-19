@@ -196,6 +196,7 @@
 <div id="split-config"
     data-total-items="{{ total_items }}"
     data-pages-per-copy="{{ pages_per_copy }}"
+    data-saved-settings="{{ saved_split_settings | tojson | forceescape }}"
     data-students="{{ students | tojson | forceescape }}"></div>
 {% endblock %}
 
@@ -205,6 +206,8 @@
     const totalItems = Number(splitConfig.dataset.totalItems);
     const pagesPerCopy = Number(splitConfig.dataset.pagesPerCopy);
     const students = JSON.parse(splitConfig.dataset.students);
+    const savedSplitSettings = JSON.parse(splitConfig.dataset.savedSettings || '{"copies": {}, "ratios": {}}');
+    const savedCopies = savedSplitSettings.copies || {};
     const cardsData = [];
     let headerRatio = Number(document.getElementById('header-ratio').value) / 100;
     let leftMarginRatio = Number(document.getElementById('left-margin-ratio').value) / 100;
@@ -451,6 +454,7 @@
         const selects = document.querySelectorAll('.student-select');
         selects.forEach((select, cardIndex) => {
             const currentVal = cardsData[cardIndex].student_id;
+            select.value = currentVal ? String(currentVal) : "";
             for (let i = 0; i < select.options.length; i++) {
                 const opt = select.options[i];
                 const val = opt.value;
@@ -481,16 +485,17 @@
 
         for (let i = 0; i < totalItems; i++) {
             const pageNum = i * pagesPerCopy + 1;
+            const saved = savedCopies[String(pageNum)] || {};
             cardsData.push({
                 page_num: pageNum,
                 is_continuation: true,
-                student_id: null,
-                banner_height: Math.round(fallbackPageHeight * headerRatio),
-                banner_custom: false,
-                left_margin_width: Math.round(fallbackPageWidth * leftMarginRatio),
-                left_margin_custom: false,
-                right_margin_width: 1,
-                right_margin_custom: false
+                student_id: saved.student_id || null,
+                banner_height: saved.banner_height ?? Math.round(fallbackPageHeight * headerRatio),
+                banner_custom: saved.banner_height !== undefined,
+                left_margin_width: saved.left_margin_width ?? Math.round(fallbackPageWidth * leftMarginRatio),
+                left_margin_custom: saved.left_margin_width !== undefined,
+                right_margin_width: saved.right_margin_width ?? Math.round(fallbackPageWidth * rightMarginRatio),
+                right_margin_custom: saved.right_margin_width !== undefined
             });
 
             html += `
@@ -537,15 +542,22 @@
         }
         grid.innerHTML = html;
         cardsData.forEach((card, index) => updateBannerControl(index));
+        cardsData.forEach((card, index) => {
+            if (card.student_id) {
+                updateStudent(index, card.student_id);
+            }
+        });
         refreshMarginLines();
         refreshStudentOptions();
     }
 
     function updateStudent(index, val) {
-        cardsData[index].student_id = (val === "" || val === "__UNKNOWN__") ? null : val;
+        cardsData[index].student_id = val === "" ? null : val;
 
         const cardEl = document.getElementById(`card-${index}`);
         const statusEl = document.getElementById(`status-${index}`);
+        const select = cardEl.querySelector('.student-select');
+        select.value = val;
 
         if (val === "") {
             cardsData[index].is_continuation = true;

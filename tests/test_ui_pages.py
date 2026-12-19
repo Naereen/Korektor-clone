@@ -316,6 +316,8 @@ def test_split_page_exposes_vertical_anonymisation_margins(client, monkeypatch):
     assert "position: sticky;" in content
     assert ".left-margin-state.text-danger" in content
     assert "api/split/header-ratio" in content
+    assert "select.value = currentVal" in content
+    assert "select.value = val" in content
 
     def test_crop_preview_and_student_pdf_action(self, client):
         """Correction review exposes an accessible crop preview and PDF action."""

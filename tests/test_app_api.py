@@ -634,8 +634,8 @@ def test_split_process_uses_per_copy_banner_heights(project_client, monkeypatch)
         json={
             "default_banner_height": 150,
             "copies_config": {
-                "Copie_01.pdf": {"banner_height": 150},
-                "Copie_02.pdf": {"banner_height": 200},
+                "Copie_01.pdf": {"banner_height": 150, "left_margin_width": 100},
+                "Copie_02.pdf": {"banner_height": 200, "left_margin_width": 100},
             },
             "cards": [
                 {"page_num": 1, "is_continuation": False, "student_id": None},
@@ -651,8 +651,103 @@ def test_split_process_uses_per_copy_banner_heights(project_client, monkeypatch)
     second_header = second[0].get_drawings()[0]["rect"].y1
     assert first_header == 150
     assert second_header == 200
+    with (project / "correspondance.csv").open("r", newline="", encoding="utf-8") as csv_file:
+        correspondence = list(csv.DictReader(csv_file))
+    assert correspondence[0]["Marge_haut_px"] == "150"
+    assert correspondence[0]["Marge_gauche_px"] == "100"
+    assert correspondence[1]["Marge_haut_px"] == "200"
+    assert correspondence[1]["Marge_gauche_px"] == "100"
     first.close()
     second.close()
+    booklet.close()
+
+
+def test_load_saved_split_settings_from_correspondance(project_client, monkeypatch):
+    """A previous correspondence CSV restores copy start, student and margins."""
+    client, project = project_client
+    csv_path = project / "correspondance.csv"
+    with csv_path.open("w", newline="", encoding="utf-8") as csv_file:
+        writer = csv.DictWriter(
+            csv_file,
+            fieldnames=[
+                "Copie_ID",
+                "Page_Range",
+                "Etudiant_ID",
+                "Marge_haut_px",
+                "Marge_gauche_px",
+                "Marge_droite_px",
+                "Header_ratio",
+                "Left_margin_ratio",
+                "Right_margin_ratio",
+            ],
+        )
+        writer.writeheader()
+        writer.writerow(
+            {
+                "Copie_ID": 1,
+                "Page_Range": "5--8",
+                "Etudiant_ID": "S123",
+                "Marge_haut_px": 140,
+                "Marge_gauche_px": 90,
+                "Marge_droite_px": 80,
+                "Header_ratio": 0.2,
+                "Left_margin_ratio": 0.1,
+                "Right_margin_ratio": 0.12,
+            }
+        )
+
+    monkeypatch.setattr(app_module.config, "project_dir", str(project))
+    saved = app_module.load_saved_split_settings()
+
+    assert saved["copies"]["5"] == {
+        "student_id": "S123",
+        "banner_height": 140,
+        "left_margin_width": 90,
+        "right_margin_width": 80,
+    }
+    assert saved["ratios"] == {
+        "header_ratio": 0.2,
+        "left_margin_ratio": 0.1,
+        "right_margin_ratio": 0.12,
+    }
+
+
+def test_split_process_masks_only_top_corner_margins(project_client, monkeypatch):
+    """Anonymisation masks top-left/top-right corners, not both full margins."""
+    client, project = project_client
+    booklet = pymupdf.open()
+    booklet.new_page(width=595, height=842)
+    monkeypatch.setattr(app_module, "get_splitter_doc", lambda: booklet)
+
+    response = client.post(
+        "/api/split/process",
+        json={
+            "default_banner_height": 150,
+            "default_left_margin_ratio": 0.15,
+            "default_right_margin_ratio": 0.15,
+            "copies_config": {
+                "Copie_01.pdf": {
+                    "banner_height": 150,
+                    "left_margin_width": 100,
+                    "right_margin_width": 100,
+                }
+            },
+            "cards": [{"page_num": 1, "is_continuation": False, "student_id": None}],
+        },
+    )
+
+    assert response.status_code == 200
+    copy = pymupdf.open(project / "copies_anonymes_validees" / "Copie_01.pdf")
+    drawings = copy[0].get_drawings()
+    rects = [drawing["rect"] for drawing in drawings]
+
+    assert pymupdf.Rect(0, 0, 100, 150) in rects
+    assert pymupdf.Rect(495, 0, 595, 150) in rects
+    assert pymupdf.Rect(0, 0, 595, 150) not in rects
+    assert pymupdf.Rect(0, 0, 100, 842) not in rects
+    assert pymupdf.Rect(495, 0, 595, 842) not in rects
+
+    copy.close()
     booklet.close()
 
 

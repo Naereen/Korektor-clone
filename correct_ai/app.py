@@ -914,6 +914,56 @@ def load_students():
     return sorted(students, key=lambda student: student["label"].casefold())
 
 
+def load_saved_split_settings():
+    """Restore split boundaries and anonymisation margins from correspondance.csv."""
+    csv_path = config.get_path("correspondance.csv")
+    copies = {}
+    ratios = {}
+    try:
+        with open(csv_path, "r", newline="", encoding="utf-8-sig") as csv_file:
+            reader = csv.DictReader(csv_file)
+            for row in reader:
+                page_range = str(row.get("Page_Range") or "")
+                page_numbers = re.findall(r"\d+", page_range)
+                if not page_numbers:
+                    continue
+                page_num = int(page_numbers[0])
+                setting = {
+                    "student_id": str(row.get("Etudiant_ID") or "").strip(),
+                }
+
+                for csv_name, key in (
+                    ("Marge_haut_px", "banner_height"),
+                    ("Marge_gauche_px", "left_margin_width"),
+                    ("Marge_droite_px", "right_margin_width"),
+                ):
+                    try:
+                        value = float(str(row.get(csv_name) or "").strip())
+                        if value >= 0:
+                            setting[key] = round(value)
+                    except (TypeError, ValueError):
+                        pass
+
+                ratio_fields = (
+                    ("Header_ratio", "header_ratio"),
+                    ("Left_margin_ratio", "left_margin_ratio"),
+                    ("Right_margin_ratio", "right_margin_ratio"),
+                )
+                for csv_name, key in ratio_fields:
+                    try:
+                        value = float(str(row.get(csv_name) or "").strip())
+                        if 0 <= value <= 0.5:
+                            ratios.setdefault(key, value)
+                    except (TypeError, ValueError):
+                        pass
+
+                copies[str(page_num)] = setting
+    except (FileNotFoundError, OSError, csv.Error, UnicodeDecodeError) as error:
+        app.logger.warning("Impossible de lire les réglages précédents du découpage : %s", error)
+
+    return {"copies": copies, "ratios": ratios}
+
+
 @app.route("/students")
 def students_page():
     """Render the active project's student roster manager."""
@@ -1073,15 +1123,21 @@ def split_page():
     pages_per_copy = config.get_pages_per_copy()
     total_items = (len(doc) + pages_per_copy - 1) // pages_per_copy
     students = load_students()
+    saved_split = load_saved_split_settings()
+    saved_ratios = saved_split["ratios"]
+    header_ratio = saved_ratios.get("header_ratio", config.header_ratio)
+    left_margin_ratio = saved_ratios.get("left_margin_ratio", config.left_margin_ratio)
+    right_margin_ratio = saved_ratios.get("right_margin_ratio", config.right_margin_ratio)
     return render_template(
         "split.html",
         active_page="split",
         total_items=total_items,
         pages_per_copy=pages_per_copy,
         students=students,
-        header_ratio_percent=round(config.header_ratio * 100),
-        left_margin_ratio_percent=round(config.left_margin_ratio * 100),
-        right_margin_ratio_percent=round(config.right_margin_ratio * 100),
+        saved_split_settings=saved_split,
+        header_ratio_percent=round(header_ratio * 100),
+        left_margin_ratio_percent=round(left_margin_ratio * 100),
+        right_margin_ratio_percent=round(right_margin_ratio * 100),
     )
 
 
@@ -2512,6 +2568,12 @@ def split_process():
                     "Etudiant_ID",
                     "Nom",
                     "Prenom",
+                    "Marge_haut_px",
+                    "Marge_gauche_px",
+                    "Marge_droite_px",
+                    "Header_ratio",
+                    "Left_margin_ratio",
+                    "Right_margin_ratio",
                 ]
             )
 
@@ -2621,6 +2683,7 @@ def split_process():
                     right_margin_ratio = default_right_margin_ratio
                     left_margin_width = None
                     right_margin_width = None
+                copy_header_ratio = default_header_ratio
 
                 # Range
                 if segments:
@@ -2643,35 +2706,40 @@ def split_process():
                         if banner_height is not None
                         else rect.height * default_header_ratio
                     )
+                    copy_header_ratio = header_size / rect.height if rect.height > 0 else 0
                     header_rect = pymupdf.Rect(0, 0, rect.width, min(rect.height, header_size))
-
-                    shape = segment_first_page.new_shape()
-                    shape.draw_rect(header_rect)
-                    shape.finish(color=(1, 1, 1), fill=(1, 1, 1))
-                    shape.commit()
 
                     left_width = (
                         left_margin_width
                         if left_margin_width is not None
                         else rect.width * left_margin_ratio
                     )
-                    if left_width > 0:
-                        left_rect = pymupdf.Rect(0, 0, min(rect.width, left_width), rect.height)
-                        left_shape = segment_first_page.new_shape()
-                        left_shape.draw_rect(left_rect)
-                        left_shape.finish(color=(1, 1, 1), fill=(1, 1, 1))
-                        left_shape.commit()
                     right_width = (
                         right_margin_width
                         if right_margin_width is not None
                         else rect.width * right_margin_ratio
                     )
-                    if right_width > 0:
-                        right_rect = pymupdf.Rect(
-                            max(0, rect.width - right_width), 0, rect.width, rect.height
+
+                    left_corner_width = min(rect.width, left_width)
+                    right_corner_width = min(rect.width, right_width)
+                    header_mask_height = min(rect.height, header_size)
+                    if left_corner_width > 0 and header_mask_height > 0:
+                        left_corner_rect = pymupdf.Rect(
+                            0, 0, left_corner_width, header_mask_height
+                        )
+                        left_shape = segment_first_page.new_shape()
+                        left_shape.draw_rect(left_corner_rect)
+                        left_shape.finish(color=(1, 1, 1), fill=(1, 1, 1))
+                        left_shape.commit()
+                    if right_corner_width > 0 and header_mask_height > 0:
+                        right_corner_rect = pymupdf.Rect(
+                            max(0, rect.width - right_corner_width),
+                            0,
+                            rect.width,
+                            header_mask_height,
                         )
                         right_shape = segment_first_page.new_shape()
-                        right_shape.draw_rect(right_rect)
+                        right_shape.draw_rect(right_corner_rect)
                         right_shape.finish(color=(1, 1, 1), fill=(1, 1, 1))
                         right_shape.commit()
 
@@ -2695,6 +2763,16 @@ def split_process():
                         s_id or "",
                         s_nom,
                         s_prenom,
+                        round(banner_height) if banner_height is not None else "",
+                        round(left_margin_width)
+                        if left_margin_width is not None
+                        else "",
+                        round(right_margin_width)
+                        if right_margin_width is not None
+                        else "",
+                        round(copy_header_ratio, 4),
+                        round(left_margin_ratio, 4),
+                        round(right_margin_ratio, 4),
                     ]
                 )
 
