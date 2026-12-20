@@ -4,6 +4,14 @@ import hashlib
 import json
 
 
+def my_float(f: str) -> float:
+    """Convert a string to float, returning 0.0 for empty strings."""
+    if f == "":
+        return 0.0
+    else:
+        return float(f)
+
+
 def fingerprint(value):
     """Return a stable fingerprint of the actual synthesis inputs."""
     data = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -157,8 +165,8 @@ def student_appreciation_inputs(db, copie_id):
         }
         for row in rubric
     ]
-    total = sum(float(item["note"]) for item in questions if item["note"] is not None)
-    maximum = sum(float(item["points"] or 0) for item in questions)
+    total = sum(my_float(item["note"]) for item in questions if item["note"] is not None)
+    maximum = sum(my_float(item["points"] or 0) for item in questions)
     return {
         "copie_id": copie_id,
         "note_totale": total,

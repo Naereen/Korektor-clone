@@ -299,7 +299,7 @@ def test_multimodal_boxes_are_saved_and_cropped(tmp_path, monkeypatch):
     monkeypatch.setattr(llm_providers, "ask_llm_with_pdf", fake_ask_llm_with_pdf)
     try:
         assert correct_copy_incremental(
-            1, "ILAAS_OSS", db, str(tmp_path), inference_callback=inference_events.append
+            1, "ILAAS_OSS_GEMMA", db, str(tmp_path), inference_callback=inference_events.append
         )
         assert inference_events == [True, False]
         assert '"questions": [' in prompts[0][0]
@@ -347,7 +347,7 @@ def test_unusable_llm_response_does_not_mark_copy_corrected(test_db_with_full_da
     )
     monkeypatch.setattr("correct_ai.batch_correction_v2.time.sleep", lambda _: None)
 
-    assert not correct_copy_incremental(1, "ILAAS_OSS", db, project_dir)
+    assert not correct_copy_incremental(1, "ILAAS_OSS_GEMMA", db, project_dir)
     assert len(attempts) == 2
     assert db.execute("SELECT COUNT(*) FROM corrections WHERE copie_id = 1").fetchone()[0] == 0
 
@@ -361,7 +361,7 @@ def test_correct_copy_returns_ignored_for_existing_corrections(test_db_with_full
     )
     db.commit()
 
-    status = correct_copy_incremental(1, "ILAAS_OSS", db, project_dir)
+    status = correct_copy_incremental(1, "ILAAS_OSS_GEMMA", db, project_dir)
 
     assert status is CopyCorrectionStatus.IGNORED
 
@@ -373,7 +373,7 @@ def test_correct_copy_returns_no_response_for_empty_llm_answer(test_db_with_full
     monkeypatch.setattr(llm_providers, "ask_llm_with_pdf", lambda **kwargs: "")
     monkeypatch.setattr("correct_ai.batch_correction_v2.time.sleep", lambda _: None)
 
-    status = correct_copy_incremental(1, "ILAAS_OSS", db, project_dir)
+    status = correct_copy_incremental(1, "ILAAS_OSS_GEMMA", db, project_dir)
 
     assert status is CopyCorrectionStatus.NO_RESPONSE
 
@@ -390,7 +390,7 @@ def test_correct_copy_returns_network_error_after_transport_failure(
     monkeypatch.setattr(llm_providers, "ask_llm_with_pdf", fail_transport)
     monkeypatch.setattr("correct_ai.batch_correction_v2.time.sleep", lambda _: None)
 
-    status = correct_copy_incremental(1, "ILAAS_OSS", db, project_dir)
+    status = correct_copy_incremental(1, "ILAAS_OSS_GEMMA", db, project_dir)
 
     assert status is CopyCorrectionStatus.NETWORK_ERROR
 
@@ -406,7 +406,7 @@ def test_correct_copy_returns_cancelled_before_llm_call(test_db_with_full_data, 
 
     status = correct_copy_incremental(
         1,
-        "ILAAS_OSS",
+        "ILAAS_OSS_GEMMA",
         db,
         project_dir,
         stop_callback=lambda: True,
@@ -431,7 +431,7 @@ def test_correct_copy_returns_incomplete_for_partial_rubric(test_db_with_full_da
     )
     monkeypatch.setattr(llm_providers, "ask_llm_with_pdf", lambda **kwargs: response)
 
-    status = correct_copy_incremental(1, "ILAAS_OSS", db, project_dir)
+    status = correct_copy_incremental(1, "ILAAS_OSS_GEMMA", db, project_dir)
 
     assert status is CopyCorrectionStatus.INCOMPLETE
 

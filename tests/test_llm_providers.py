@@ -67,10 +67,10 @@ class FakeResponse:
 
 def test_get_provider_supports_overrides():
     """Provider overrides should preserve authentication and TLS settings."""
-    provider = get_provider("ILAAS_OSS", override_model="test-model", override_url="http://test")
+    provider = get_provider("ILAAS_OSS_GEMMA", override_model="test-model", override_url="http://test")
     assert provider.model == "test-model"
     assert provider.url == "http://test"
-    assert provider.api_key_env == PROVIDERS["ILAAS_OSS"].api_key_env
+    assert provider.api_key_env == PROVIDERS["ILAAS_OSS_GEMMA"].api_key_env
 
 
 def test_get_provider_rejects_unknown_name():
@@ -94,7 +94,7 @@ def test_default_provider_can_be_switched_and_restored(monkeypatch):
     monkeypatch.setattr(llm_providers, "ACTIVE_PROVIDER", original)
     llm_providers.set_default_provider("GOOGLE_GEMINI")
     assert get_provider().name == "GOOGLE_GEMINI"
-    assert get_provider("ILAAS_OSS").name == "ILAAS_OSS"
+    assert get_provider("ILAAS_OSS_GEMMA").name == "ILAAS_OSS_GEMMA"
 
 
 def test_api_key_uses_environment(monkeypatch):
@@ -333,7 +333,7 @@ def test_streaming_llm_accumulates_content(monkeypatch):
 def test_missing_ilaas_key_is_typed(monkeypatch):
     monkeypatch.delenv("ILAAS_API_KEY", raising=False)
     with pytest.raises(LLMProviderError) as raised:
-        ask_llm(get_provider("ILAAS_OSS"), "prompt")
+        ask_llm(get_provider("ILAAS_OSS_GEMMA"), "prompt")
 
     assert raised.value.category == LLMErrorCategory.MISSING_API_KEY
     assert raised.value.retryable is False
@@ -360,7 +360,7 @@ def test_http_404_model_not_found(monkeypatch):
         ),
     )
     with pytest.raises(LLMProviderError) as raised:
-        ask_llm(get_provider("ILAAS_OSS"), "prompt")
+        ask_llm(get_provider("ILAAS_OSS_GEMMA"), "prompt")
 
     assert raised.value.category == LLMErrorCategory.MODEL_NOT_FOUND
     assert raised.value.status_code == 404
@@ -377,7 +377,7 @@ def test_http_429_quota(monkeypatch):
         ),
     )
     with pytest.raises(LLMProviderError) as raised:
-        ask_llm(get_provider("ILAAS_OSS"), "prompt")
+        ask_llm(get_provider("ILAAS_OSS_GEMMA"), "prompt")
 
     assert raised.value.category == LLMErrorCategory.QUOTA
     assert raised.value.status_code == 429
@@ -392,7 +392,7 @@ def test_network_timeout(monkeypatch):
 
     monkeypatch.setattr("correct_ai.llm_providers.requests.post", timeout)
     with pytest.raises(LLMProviderError) as raised:
-        ask_llm(get_provider("ILAAS_OSS"), "prompt")
+        ask_llm(get_provider("ILAAS_OSS_GEMMA"), "prompt")
 
     assert raised.value.category == LLMErrorCategory.TIMEOUT
     assert raised.value.retryable is True
@@ -413,7 +413,7 @@ def test_invalid_json_response(monkeypatch):
         lambda *args, **kwargs: InvalidJsonResponse(),
     )
     with pytest.raises(LLMProviderError) as raised:
-        ask_llm(get_provider("ILAAS_OSS"), "prompt")
+        ask_llm(get_provider("ILAAS_OSS_GEMMA"), "prompt")
 
     assert raised.value.category == LLMErrorCategory.INVALID_JSON
 
@@ -425,7 +425,7 @@ def test_empty_response(monkeypatch):
         lambda *args, **kwargs: FakeResponse({"choices": [{"message": {"content": "  "}}]}),
     )
     with pytest.raises(LLMProviderError) as raised:
-        ask_llm(get_provider("ILAAS_OSS"), "prompt")
+        ask_llm(get_provider("ILAAS_OSS_GEMMA"), "prompt")
 
     assert raised.value.category == LLMErrorCategory.EMPTY_RESPONSE
     assert raised.value.retryable is True
@@ -449,7 +449,7 @@ def test_structured_http_categories(monkeypatch, status_code, message, category)
         ),
     )
     with pytest.raises(LLMProviderError) as raised:
-        ask_llm(get_provider("ILAAS_OSS"), "prompt")
+        ask_llm(get_provider("ILAAS_OSS_GEMMA"), "prompt")
 
     assert raised.value.category == category
 
@@ -469,7 +469,7 @@ def test_gemini_structured_error_is_classified():
 
 
 def test_ilaas_structured_error_is_classified():
-    provider = get_provider("ILAAS_OSS")
+    provider = get_provider("ILAAS_OSS_GEMMA")
     payload = {
         "error": {
             "message": "The model name does not exist",
@@ -491,7 +491,7 @@ def test_streaming_interruption_is_typed(monkeypatch):
     )
     with pytest.raises(LLMProviderError) as raised:
         ask_llm_with_progress(
-            get_provider("ILAAS_OSS"),
+            get_provider("ILAAS_OSS_GEMMA"),
             "prompt",
             progress_callback=lambda _message: None,
         )
@@ -510,7 +510,7 @@ def test_structured_streaming_error_is_typed(monkeypatch):
     )
     with pytest.raises(LLMProviderError) as raised:
         ask_llm_with_progress(
-            get_provider("ILAAS_OSS"),
+            get_provider("ILAAS_OSS_GEMMA"),
             "prompt",
             progress_callback=lambda _message: None,
         )
@@ -532,7 +532,7 @@ def test_llm_error_logs_and_messages_do_not_contain_secrets(monkeypatch, caplog)
 
     with caplog.at_level("ERROR", logger="korektor"):
         with pytest.raises(LLMProviderError) as raised:
-            ask_llm(get_provider("ILAAS_OSS"), "prompt")
+            ask_llm(get_provider("ILAAS_OSS_GEMMA"), "prompt")
 
     assert secret not in raised.value.message
     assert secret not in raised.value.technical_message

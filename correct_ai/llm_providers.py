@@ -190,22 +190,30 @@ PROVIDERS: Dict[str, ProviderConfig] = {
         model="qwen2.5-coder-instruct",
         api_key_env=None,
     ),
-    "PALGANIA_QWEN3": ProviderConfig(
-        name="PALGANIA_QWEN3",
-        url="https://palgania.ovh:8106/v1/chat/completions",
-        model="Qwen3-30B",
-        api_key_env="TEXTSYNTH_API_KEY",
-        verify_ssl=False,
-    ),
+    # "PALGANIA_QWEN3": ProviderConfig(
+    #     name="PALGANIA_QWEN3",
+    #     url="https://palgania.ovh:8106/v1/chat/completions",
+    #     model="Qwen3-30B",
+    #     api_key_env="TEXTSYNTH_API_KEY",
+    #     verify_ssl=False,
+    # ),
     # https://www.ilaas.fr/liste-des-modeles-llms/
-    "ILAAS_OSS": ProviderConfig(
-        name="ILAAS_OSS",
+    "ILAAS_OSS_GEMMA": ProviderConfig(
+        name="ILAAS_OSS_GEMMA",
         url="https://llm.ilaas.fr/v1/chat/completions",
-        # model="gpt-oss-120b",
-        # model="qwen-3.8-27b",
-        # model="mistral-small-3.2-24b",
         model="gemma-4-31b",
-        # model="qwen-3.6-35b-instruct",
+        api_key_env="ILAAS_API_KEY",
+    ),
+    "ILAAS_OSS_MISTRAL": ProviderConfig(
+        name="ILAAS_OSS_MISTRAL",
+        url="https://llm.ilaas.fr/v1/chat/completions",
+        model="mistral-small-4-119b",
+        api_key_env="ILAAS_API_KEY",
+    ),
+    "ILAAS_OSS_QWEN": ProviderConfig(
+        name="ILAAS_OSS_QWEN",
+        url="https://llm.ilaas.fr/v1/chat/completions",
+        model="qwen-3.6-35b-instruct",
         api_key_env="ILAAS_API_KEY",
     ),
     # https://aistudio.google.com/docs/latest-model
@@ -272,9 +280,13 @@ PROVIDERS: Dict[str, ProviderConfig] = {
 # DEFAULT_PROVIDER = "MISTRAL_NEMO"
 # DEFAULT_PROVIDER = "LOCAL_QWEN_CODER"
 # DEFAULT_PROVIDER = "MISTRAL_LARGE"
-# DEFAULT_PROVIDER = "PALGANIA_QWEN3"
+# # DEFAULT_PROVIDER = "PALGANIA_QWEN3"
 
-DEFAULT_PROVIDER = "ILAAS_OSS"
+DEFAULT_PROVIDER = "ILAAS_OSS_GEMMA"
+DEFAULT_PROVIDER = "ILAAS_OSS_MISTRAL"
+DEFAULT_PROVIDER = "ILAAS_OSS_QWEN"
+DEFAULT_PROVIDER = "ILAAS_OSS_GEMMA"
+
 DEFAULT_PROVIDER = "GOOGLE_GEMINI_CARBON"
 DEFAULT_PROVIDER = "GOOGLE_GEMINI_HYDROGEN"
 DEFAULT_PROVIDER = "GOOGLE_GEMINI_NEON"

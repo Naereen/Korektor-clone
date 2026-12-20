@@ -72,6 +72,28 @@ def test_footer_formats_commit_timestamp_and_preserves_copyright_year(project_cl
     assert "© 2024" in content
 
 
+@pytest.mark.parametrize(
+    "provider_name",
+    ["ILAAS_OSS_GEMMA", "ILAAS_OSS_MISTRAL", "ILAAS_OSS_QWEN"],
+)
+def test_settings_accepts_ilaas_provider_names(project_client, monkeypatch, provider_name):
+    """Each ILAAS model entry must be accepted by the settings POST route."""
+    client, project = project_client
+    monkeypatch.setattr(app_module.config, "save", lambda: None)
+
+    response = client.post(
+        "/settings",
+        data={
+            "project_dir": str(project),
+            "inference_provider": provider_name,
+        },
+    )
+
+    assert response.status_code == 302
+    assert app_module.config.inference_provider == provider_name
+    assert app_module.PROVIDERS[provider_name].model
+
+
 def test_settings_get_and_post(project_client):
     """Settings should reject invalid paths and accept existing directories."""
     client, project = project_client
@@ -392,7 +414,7 @@ def test_batch_preflight_missing_files_and_no_api_key(project_client, monkeypatc
     client, project = project_client
     (project / "copies_anonymes_validees").mkdir(exist_ok=True)
     (project / "copies_anonymes_validees" / "Copie_1.pdf").touch()
-    monkeypatch.setattr(app_module.config, "inference_provider", "ILAAS_OSS")
+    monkeypatch.setattr(app_module.config, "inference_provider", "ILAAS_OSS_GEMMA")
     monkeypatch.delenv("ILAAS_API_KEY", raising=False)
     response = client.post(
         "/api/batch/preflight",

@@ -18,6 +18,7 @@ import base64
 import logging
 import os
 import sys
+from tempfile import TemporaryDirectory
 from typing import Any, Dict, List
 
 import pymupdf
@@ -37,6 +38,11 @@ except ImportError:  # Support direct execution as a script.
         ask_llm_with_user_content,
         get_provider,
     )
+
+try:
+    from .ocr_refinement import refine_ocr_page
+except ImportError:
+    from ocr_refinement import refine_ocr_page
 
 BASE_DIR = "copies_anonymes_validees"
 
@@ -102,6 +108,10 @@ def extract_copy(
     use_ref_page1=False,
     force=False,
     inference_callback=None,
+    refine_ocr=False,
+    refine_provider=None,
+    refine_model=None,
+    refine_mode="all",
 ):
     """Extract and persist OCR Markdown for one numbered exam copy.
 
@@ -141,17 +151,24 @@ def extract_copy(
 
     if force:
         for filename in os.listdir(output_dir):
-            if filename == "extraction.md" or (
-                filename.startswith("page") and filename.endswith(".md")
+            if (
+                filename == "extraction.md"
+                or (filename.startswith("page") and filename.endswith(".md"))
+                or (filename.startswith("raw_page") and filename.endswith(".md"))
             ):
                 os.remove(os.path.join(output_dir, filename))
         print(f"Forcing OCR recalculation for {copy_dir_name}.")
 
-    # Si extraction.md existe déjà, libérer le lock et skip
+    # Si extraction.md existe déjà, libérer le lock et skip.
+    # Avec le raffinement, retirer seulement l'agrégat dérivé afin de
+    # reprendre les pages existantes et appliquer ensuite la passe 2.
     if os.path.exists(output_file):
-        print(f"Skipping {copy_dir_name}: {output_file} already exists.")
-        os.remove(lock_file)
-        return True
+        if refine_ocr:
+            os.remove(output_file)
+        else:
+            print(f"Skipping {copy_dir_name}: {output_file} already exists.")
+            os.remove(lock_file)
+            return True
 
     provider = get_provider(provider_name)
 
@@ -354,6 +371,73 @@ def extract_copy(
             )
             accumulated_text += "\n" + transcription
 
+        if refine_ocr:
+            try:
+                if refine_provider:
+                    refine_config = get_provider(
+                        refine_provider,
+                        override_model=refine_model,
+                    )
+                else:
+                    refine_config = get_provider(
+                        provider_name,
+                        override_model=refine_model,
+                    )
+            except Exception as error:
+                print(f"    ⚠ Raffinement OCR désactivé: {error}")
+                refine_config = None
+
+            if refine_config is not None:
+                print("  Raffinement OCR passe 2...")
+                with TemporaryDirectory() as temp_dir:
+                    with pymupdf.open(pdf_path) as doc:
+                        for pt in page_transcriptions:
+                            if stop_callback and stop_callback():
+                                print("Opération annulée (Raffinement OCR).")
+                                return False
+                            page_num = pt["page"]
+                            if pt["status"] != "success":
+                                continue
+                            raw_text = pt["text"]
+                            if not raw_text.strip():
+                                continue
+                            page_file = os.path.join(output_dir, f"page{page_num:02d}.md")
+                            raw_file = os.path.join(output_dir, f"raw_page{page_num:02d}.md")
+                            if not os.path.exists(raw_file):
+                                with open(raw_file, "w", encoding="utf-8") as raw_stream:
+                                    raw_stream.write(raw_text)
+                            else:
+                                with open(raw_file, "r", encoding="utf-8") as raw_stream:
+                                    raw_text = raw_stream.read()
+
+                            if page_num < 1 or page_num > len(doc):
+                                continue
+                            image_path = os.path.join(temp_dir, f"page_{page_num}.png")
+                            doc[page_num - 1].get_pixmap(dpi=150).save(image_path)
+                            result = refine_ocr_page(
+                                image_path=image_path,
+                                raw_markdown=raw_text,
+                                model_config=refine_config,
+                                enabled=True,
+                                mode=refine_mode,
+                                inference_callback=inference_callback,
+                            )
+                            if result.applied:
+                                with open(page_file, "w", encoding="utf-8") as page_stream:
+                                    page_stream.write(result.markdown)
+                                pt["text"] = result.markdown
+                                print(f"    ✓ Page {page_num} raffinée avec {result.model_used}")
+                            else:
+                                logger.warning(
+                                    "Page %s raffinement non appliqué: %s",
+                                    page_num,
+                                    result.reason,
+                                )
+                                print(
+                                    f"    ↩ Page {page_num} conserve OCR passe 1 "
+                                    f"({result.reason})"
+                                )
+
         # Construire extraction.md AVEC TOUTES les pages + statuts - UNE SEULE FOIS à la fin
         parts = []
         for pt in page_transcriptions:
@@ -395,11 +479,34 @@ def main():
     parser.add_argument("--start", type=int, default=1, help="Start copy number (inclusive)")
     parser.add_argument("--end", type=int, default=5, help="End copy number (inclusive)")
     parser.add_argument("--project-dir", type=str, default=".", help="Project directory")
-    parser.add_argument("--provider", type=str, default="ILAAS_OSS", help="LLM provider name")
+    parser.add_argument("--provider", type=str, default="ILAAS_OSS_GEMMA", help="LLM provider name")
     parser.add_argument(
         "--ref-page1",
         action="store_true",
         help="Use page 1 as visual reference for pages 2+",
+    )
+    parser.add_argument(
+        "--refine-ocr",
+        action="store_true",
+        help="Active le raffinement multimodal après la passe OCR 1",
+    )
+    parser.add_argument(
+        "--refine-provider",
+        type=str,
+        default=None,
+        help="Fournisseur du raffinement (repli sur le fournisseur OCR)",
+    )
+    parser.add_argument(
+        "--refine-model",
+        type=str,
+        default=None,
+        help="Nom du modèle du raffinement",
+    )
+    parser.add_argument(
+        "--refine-mode",
+        choices=("all", "selective"),
+        default="all",
+        help="Toutes les pages ou uniquement les pages douteuses",
     )
 
     args = parser.parse_args()
@@ -416,6 +523,10 @@ def main():
             args.project_dir,
             provider_name=args.provider,
             use_ref_page1=args.ref_page1,
+            refine_ocr=args.refine_ocr,
+            refine_provider=args.refine_provider,
+            refine_model=args.refine_model,
+            refine_mode=args.refine_mode,
         )
 
     print("Batch processing complete.")

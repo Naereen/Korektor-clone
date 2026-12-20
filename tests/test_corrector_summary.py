@@ -23,7 +23,7 @@ def test_summary_api_exposes_typed_safe_llm_error(summary_project, monkeypatch):
             category=LLMErrorCategory.QUOTA,
             message="Quota ou crédits du fournisseur LLM épuisés.",
             technical_message=f"Authorization: Bearer {secret}; quota exhausted",
-            provider="ILAAS_OSS",
+            provider="ILAAS_OSS_GEMMA",
             status_code=429,
             retryable=True,
         )

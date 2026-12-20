@@ -113,6 +113,10 @@ class ProjectConfig:
         self.score_gamma = 1.0
         self.left_margin_ratio = 0.0
         self.right_margin_ratio = 0.0
+        self.refine_ocr_enabled = False
+        self.refine_ocr_provider = None
+        self.refine_ocr_model = None
+        self.refine_ocr_mode = "all"
         self.load()
 
     @staticmethod
@@ -155,6 +159,19 @@ class ProjectConfig:
                     self.inference_provider = (
                         provider_name if provider_name in PROVIDERS else DEFAULT_PROVIDER
                     )
+                    self.refine_ocr_enabled = data.get("refine_ocr_enabled", False) is True
+                    refine_provider = data.get("refine_ocr_provider")
+                    self.refine_ocr_provider = (
+                        refine_provider if refine_provider in PROVIDERS else None
+                    )
+                    refine_model = data.get("refine_ocr_model")
+                    self.refine_ocr_model = (
+                        refine_model.strip()
+                        if isinstance(refine_model, str) and refine_model.strip()
+                        else None
+                    )
+                    refine_mode = data.get("refine_ocr_mode", "all")
+                    self.refine_ocr_mode = refine_mode if refine_mode in ("all", "selective") else "all"
                     try:
                         self.header_ratio = float(data.get("header_ratio", 0.15))
                     except (TypeError, ValueError):
@@ -195,6 +212,10 @@ class ProjectConfig:
                     "score_alpha": self.score_alpha,
                     "score_beta": self.score_beta,
                     "score_gamma": self.score_gamma,
+                    "refine_ocr_enabled": self.refine_ocr_enabled,
+                    "refine_ocr_provider": self.refine_ocr_provider,
+                    "refine_ocr_model": self.refine_ocr_model,
+                    "refine_ocr_mode": self.refine_ocr_mode,
                 },
                 f,
                 ensure_ascii=False,
@@ -365,7 +386,15 @@ def settings():
     if request.method == "POST":
         new_dir = request.form.get("project_dir")
         provider_name = request.form.get("inference_provider", config.inference_provider)
-        if provider_name not in PROVIDERS:
+        supported_provider_names = set(PROVIDERS)
+        # supported_provider_names.update(
+        #     {
+        #         "ILAAS_OSS_GEMMA",
+        #         "ILAAS_OSS_MISTRAL",
+        #         "ILAAS_OSS_QWEN",
+        #     }
+        # )
+        if provider_name not in supported_provider_names:
             return render_template(
                 "settings.html",
                 error="Fournisseur d'inférence invalide",
@@ -376,6 +405,19 @@ def settings():
             config.project_dir = new_dir
             config.project_name = config.infer_project_name(new_dir)
             config.inference_provider = provider_name
+            config.refine_ocr_enabled = (
+                request.form.get("refine_ocr_enabled") == "on"
+            )
+            refine_provider = request.form.get("refine_ocr_provider") or None
+            config.refine_ocr_provider = (
+                refine_provider if refine_provider in PROVIDERS else None
+            )
+            refine_model = (request.form.get("refine_ocr_model") or "").strip()
+            config.refine_ocr_model = refine_model or None
+            refine_mode = request.form.get("refine_ocr_mode", "all")
+            config.refine_ocr_mode = (
+                refine_mode if refine_mode in ("all", "selective") else "all"
+            )
             set_default_provider(provider_name)
             config.save()
             # Reset global state
@@ -395,6 +437,11 @@ def settings():
         "settings.html",
         current_dir=config.project_dir,
         current_provider=config.inference_provider,
+        refine_ocr_enabled=config.refine_ocr_enabled,
+        refine_ocr_provider=config.refine_ocr_provider,
+        refine_ocr_model=config.refine_ocr_model,
+        refine_ocr_mode=config.refine_ocr_mode,
+        providers=PROVIDERS,
     )
 
 
@@ -1326,6 +1373,10 @@ class BatchJob:
         force=False,
         max_count=5,
         copy_ids=None,
+        refine_ocr=False,
+        refine_provider=None,
+        refine_model=None,
+        refine_mode="all",
     ):
         """Start an extraction or correction job in a background thread."""
         # The HTTP request only starts the worker.  Progress and logs are kept
@@ -1468,6 +1519,10 @@ class BatchJob:
                                 project_dir=project_dir,
                                 stop_callback=check_stop,
                                 force=force,
+                                refine_ocr=refine_ocr,
+                                refine_provider=refine_provider,
+                                refine_model=refine_model,
+                                refine_mode=refine_mode,
                                 inference_callback=lambda active: (
                                     self.inference_started()
                                     if active
@@ -2153,12 +2208,25 @@ def batch_start():
     req_end = data.get("end")
     force = data.get("force", False)
     max_count = data.get("max_count", 5)
+    refine_ocr = data.get("refine_ocr", False)
+    refine_provider = data.get("refine_provider")
+    refine_model = data.get("refine_model")
+    refine_mode = data.get("refine_mode", "all")
     if job_type not in ("extraction", "correction", "ocr"):
         return jsonify({"success": False, "error": "Type de job invalide"}), 400
     if job_type == "ocr":
         job_type = "extraction"
     if not isinstance(force, bool):
         return jsonify({"success": False, "error": "Le mode Force doit être vrai ou faux."}), 400
+    if not isinstance(refine_ocr, bool):
+        return jsonify({"success": False, "error": "Le raffinement OCR doit être vrai ou faux."}), 400
+    if refine_provider is not None:
+        if not isinstance(refine_provider, str) or refine_provider not in PROVIDERS:
+            return jsonify({"success": False, "error": "Fournisseur de raffinement OCR invalide."}), 400
+    if refine_model is not None and not isinstance(refine_model, str):
+        return jsonify({"success": False, "error": "Le modèle de raffinement OCR doit être une chaîne."}), 400
+    if refine_mode not in ("all", "selective"):
+        return jsonify({"success": False, "error": "Mode de raffinement OCR invalide."}), 400
     if isinstance(max_count, bool):
         return (
             jsonify(
@@ -2326,6 +2394,10 @@ def batch_start():
         force=data.get("force", False),
         max_count=max_count,
         copy_ids=selected_copy_ids,
+        refine_ocr=refine_ocr,
+        refine_provider=refine_provider,
+        refine_model=refine_model.strip() if isinstance(refine_model, str) and refine_model.strip() else None,
+        refine_mode=refine_mode,
     ):
         globals()["current_job"] = job
         result = {"success": True}
@@ -4647,6 +4719,11 @@ def ocr_page():
         "ocr.html",
         active_page="ocr",
         copy_choices=_copy_author_choices(project_dir),
+        refine_ocr_enabled=config.refine_ocr_enabled,
+        refine_ocr_provider=config.refine_ocr_provider,
+        refine_ocr_model=config.refine_ocr_model,
+        refine_ocr_mode=config.refine_ocr_mode,
+        providers=PROVIDERS,
     )
 
 

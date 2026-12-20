@@ -8,6 +8,41 @@
                 <div class="card-header bg-secondary text-white">
                     <h5 class="mb-0"><i class="bi bi-gear-fill me-2"></i>Configuration du projet</h5>
                 </div>
+                <div class="mb-4 border rounded p-3">
+                    <div class="form-check form-switch mb-3">
+                        <input class="form-check-input" type="checkbox" id="refine_ocr_enabled"
+                            name="refine_ocr_enabled" {% if refine_ocr_enabled %}checked{% endif %}>
+                        <label class="form-check-label fw-bold" for="refine_ocr_enabled">
+                            Raffinement OCR multimodal (passe 2)
+                        </label>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label for="refine_ocr_provider" class="form-label">Fournisseur de raffinement</label>
+                            <select class="form-select" id="refine_ocr_provider" name="refine_ocr_provider">
+                                <option value="" {% if not refine_ocr_provider %}selected{% endif %}>Même fournisseur OCR</option>
+                                {% for provider_name in providers %}
+                                <option value="{{ provider_name }}" {% if refine_ocr_provider == provider_name %}selected{% endif %}>{{ provider_name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="refine_ocr_model" class="form-label">Modèle de raffinement</label>
+                            <input type="text" class="form-control" id="refine_ocr_model" name="refine_ocr_model"
+                                value="{{ refine_ocr_model or '' }}" placeholder="Repli sur le modèle courant">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="refine_ocr_mode" class="form-label">Pages à raffiner</label>
+                            <select class="form-select" id="refine_ocr_mode" name="refine_ocr_mode">
+                                <option value="all" {% if refine_ocr_mode == 'all' %}selected{% endif %}>Toutes les pages</option>
+                                <option value="selective" {% if refine_ocr_mode == 'selective' %}selected{% endif %}>Pages douteuses uniquement</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-text">
+                        La passe 1 reste conservée dans <code>raw_pageXX.md</code>. Le fichier <code>pageXX.md</code> reçoit le résultat seulement si le garde-fou l'approuve.
+                    </div>
+                </div>
                 <div class="card-body">
                     {% if error %}
                     <div class="alert alert-danger" role="alert">
@@ -19,7 +54,9 @@
                         <div class="mb-4">
                             <label for="inference_provider" class="form-label fw-bold">Fournisseur d'inférence</label>
                             <select class="form-select" id="inference_provider" name="inference_provider">
-                                <option value="ILAAS_OSS" {% if current_provider == 'ILAAS_OSS' %}selected{% endif %}>ILAAS (Gemma) - gemma-4-31b</option>
+                                <option value="ILAAS_OSS_GEMMA" {% if current_provider == 'ILAAS_OSS_GEMMA' %}selected{% endif %}>ILAAS (Gemma) - gemma-4-31b</option>
+                                <option value="ILAAS_OSS_MISTRAL" {% if current_provider == 'ILAAS_OSS_MISTRAL' %}selected{% endif %}>ILAAS (Mistral) - mistral-small-4-119b</option>
+                                <option value="ILAAS_OSS_QWEN" {% if current_provider == 'ILAAS_OSS_QWEN' %}selected{% endif %}>ILAAS (Qwen) - qwen-3.6-35b-instruct</option>
                                 <option value="GOOGLE_GEMINI_CARBON" {% if current_provider == 'GOOGLE_GEMINI_CARBON' %}selected{% endif %}>Google Gemini (Carbon) - gemini-4-carbon</option>
                                 <option value="GOOGLE_GEMINI_HYDROGEN" {% if current_provider == 'GOOGLE_GEMINI_HYDROGEN' %}selected{% endif %}>Google Gemini (Hydrogen) - gemini-4-hydrogen</option>
                                 <option value="GOOGLE_GEMINI_NEON" {% if current_provider == 'GOOGLE_GEMINI_NEON' %}selected{% endif %}>Google Gemini (Neon) - gemini-4-neon</option>

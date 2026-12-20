@@ -916,7 +916,7 @@ def correct_all_incremental(
     start: int,
     end: int,
     project_dir: str,
-    provider_name: str = "ILAAS_OSS",
+    provider_name: str = "ILAAS_OSS_GEMMA",
     test_mode: bool = False,
 ) -> Dict[str, Any]:
     """
@@ -1116,7 +1116,7 @@ def main():
         action="store_true",
         help="Mode test (gratuit, sans appel LLM réel)",
     )
-    parser.add_argument("--provider", default="ILAAS_OSS", help="Nom du provider LLM")
+    parser.add_argument("--provider", default="ILAAS_OSS_GEMMA", help="Nom du provider LLM")
 
     args = parser.parse_args()
 

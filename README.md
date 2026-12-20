@@ -171,6 +171,7 @@ Le système conserve aussi :
 *   `Copie_01.pdf` : Le scan individuel.
 *   `extraction.md` : Le contenu transcrit (vérifiable via l'onglet "Vérification OCR").
 *   `page<xx>.md` : Chaque page du scan est sauvegardée séparément pour faciliter la vérification.
+*   `raw_page<xx>.md` : Copie brute de la passe OCR 1 conservée avant une éventuelle passe de raffinement.
 *   `.korektor_split.json` : Le nombre de pages A4 par copie retenu lors du dernier import du projet. Les anciens projets sans ce fichier utilisent 4 pages par copie.
 
 ### Livret PDF individuel (Typst)
@@ -275,6 +276,23 @@ uv run python correct_ai/batch_correction_v2.py --project-dir mon_projet --start
 - `--start` / `--end` : Plage de copies (inclusif)
 - `--provider` : Provider LLM (`UNISTRA_QWEN` par défaut)
 - `--test-mode` : Mode test sans appel LLM réel
+
+### Raffinement optionnel de l'OCR
+
+Après la passe OCR 1, une passe 2 multimodale peut être activée dans **Paramètres** ou depuis l'interface OCR. Elle compare chaque image aux textes de la passe 1, conserve le texte brut dans `raw_pageXX.md`, puis ne remplace `pageXX.md` que si le garde-fou accepte le résultat.
+
+```bash
+# Passe 1 Gemma puis passe 2 Qwen via ILaaS
+uv run python correct_ai/batch_extraction.py --project-dir mon_projet --start 1 --end 31 \
+  --provider ILAAS_OSS_GEMMA --refine-ocr --refine-provider ILAAS_OSS_GEMMA \
+  --refine-model qwen-3.6-35b-instruct --refine-mode all
+```
+
+Options disponibles :
+- `--refine-ocr` : active la passe 2 (désactivée par défaut).
+- `--refine-provider` : fournisseur multi-modal ; repli sur le fournisseur OCR si omis.
+- `--refine-model` : modèle du raffinement ; repli sur le modèle courant si omis.
+- `--refine-mode all|selective` : toutes les pages ou uniquement les pages douteuses.
 
 ### Correction Incrémentale (v2)
 Le module `batch_correction_v2.py` implémente une approche avancée :

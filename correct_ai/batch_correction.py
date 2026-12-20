@@ -273,7 +273,7 @@ def main():
     parser = argparse.ArgumentParser(description="Batch correct exam copies.")
     parser.add_argument("--start", type=int, default=None, help="Start copy number (inclusive)")
     parser.add_argument("--end", type=int, default=None, help="End copy number (inclusive)")
-    parser.add_argument("--provider", type=str, default="ILAAS_OSS", help="LLM Provider to use")
+    parser.add_argument("--provider", type=str, default="ILAAS_OSS_GEMMA", help="LLM Provider to use")
     parser.add_argument(
         "--force",
         action="store_true",

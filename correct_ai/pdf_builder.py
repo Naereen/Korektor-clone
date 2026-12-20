@@ -30,6 +30,7 @@ _SUBJECT_MARKER = re.compile(r"\(--(Q[\w.-]+)\)")
 _ATX_HEADING = re.compile(r"(?m)^(#{1,6})[ \t]+(.+?)\s*$")
 
 def my_float(f: str) -> float:
+    """Convert a string to float, returning 0.0 for empty strings."""
     if f == "":
         return 0.0
     else:
